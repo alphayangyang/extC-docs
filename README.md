@@ -62,6 +62,7 @@ extC 是一门编译到 C11 的系统语言：没有虚拟机、没有共享运�
 | [PARALLEL](design/PARALLEL.md) | `par` 的证明义务；线程与回收的规则 |
 | [EFFECTS](design/EFFECTS.md) | `request`/`suspend`/`handle`：等待是类型、驱动器是词法作用域 |
 | [FUSION](design/FUSION.md) | 视图融合：什么形状能合、逐位一致的硬约束 |
+| [BOUNDS-CHECK-HOISTING](design/BOUNDS-CHECK-HOISTING.md) | 循环入口的边界检查前移：行程区间、三段证明、与 IRCE 的差别 |
 | [ARRAY](design/ARRAY.md) | 数组与视图语义、rank 与形状 |
 | [MODULES](design/MODULES.md) | 模块身份、导入、门面、所有权边界 |
 | [VOCABULARY](design/VOCABULARY.md) | 词汇表：一词一义，以及命名冲突的候选方案 |

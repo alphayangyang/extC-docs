@@ -1319,7 +1319,59 @@ fn main() -> i32 {
 
 `main` 里的 `?` 失败也走这条路（`a step in 'main' failed: …`）。
 
-### 9.2 `!`：先检查，再 trap
+### 9.2 循环里的下标检查：一个循环一次
+
+计数循环里每轮都执行的下标，只要下标是归纳变量的仿射式（`v[i]`、`v[i * 2 + 1]`）、步长恰好正负一、
+条件是与循环不变量的 `<` / `<=` / `>` / `>=`，整段的范围检查就在循环入口做一次，循环体里变成裸访问。
+**可观察行为与逐元素检查相同**：同一个报文、同一个 index，出界时报的是循环第一个会越界的元素；
+空行程一次都不执行，也不 trap。条件、证明与放弃条件见
+[边界检查前移](../design/BOUNDS-CHECK-HOISTING.md)。
+
+<!-- must-fail: 越界在入口就报，index 是循环第一个会越界的元素 -->
+```extc
+// 结果：rc=1，stderr 里有 `trap: index 3 out of range (length 3)`
+fn main() -> i32 {
+    var v: mut slice<u8> = new u8[3]
+    var s: i64 = 0
+    var i: i64 = 0
+    while i < 5 {
+        s = s + i64(v[i])
+        i = i + 1
+    }
+    return i32(s)
+}
+```
+
+体里有调用、分配、`trap`、提前退出、会 trap 的窄化转换，或者下标不是这个形状时，这个循环保持
+逐元素检查——同一个程序里两种循环可以并存：
+
+```extc
+// 结果：dst3=4
+use std::io
+fn copyInto(src: slice<u8>, dst: mut slice<u8>) {
+    var i: i64 = 0
+    while i < src.len {
+        dst[i] = src[i]
+        i = i + 1
+    }
+}
+fn main() -> i32 {
+    var src: mut slice<u8> = new u8[4]
+    var dst: mut slice<u8> = new u8[4]
+    var i: i64 = 0
+    while i < 4 {
+        src[i] = u8(i + 1)
+        i = i + 1
+    }
+    copyInto(src[..], dst[..])
+    io::cout << f"dst3={i64(dst[3])}\n"
+    return 0
+}
+```
+
+`copyInto` 的循环体只剩裸访问；`main` 里那轮因为 `u8(i + 1)` 是会 trap 的窄化转换，仍是逐元素检查。
+
+### 9.3 `!`：先检查，再 trap
 
 `p!`（`?ref T`）、`o!` / `r!`（`option` / `result`）会**先插入断言**，再取载荷：
 
@@ -1336,7 +1388,7 @@ fn main() -> i32 {
 
 `!` 可以作赋值目标（`m!.v = 9`），前提是 `m` 是可写的可空引用（`var m: mut ?ref box = ref b`）。
 
-### 9.3 `@unchecked`：唯一的 UB 通道
+### 9.4 `@unchecked`：唯一的 UB 通道
 
 `@unchecked` 标在一个函数/方法上，那个函数体里**不再生成任何运行时检查**（下标、除零、
 移位、窄化、可空、范围、`copyInto` 计数）。检查消失后行为就是 C 的行为：
@@ -1358,7 +1410,7 @@ fn main() -> i32 {
 `@unchecked` 关不掉编译期检查（类型、越界常量、`match` 穷尽），只关运行期那些。
 它不能标在 `extern!` 声明（没有函数体）、字段、`struct`、枚举或全局上。
 
-### 9.4 `trap(msg)`
+### 9.5 `trap(msg)`
 
 `trap("…")` 是语句，打印 `<file>:<line>: trap: <消息>` 并以 1 退出，之后的代码不执行：
 
@@ -1375,7 +1427,7 @@ fn main() -> i32 {
 }
 ```
 
-### 9.5 `option` / `result` 与 `?`
+### 9.6 `option` / `result` 与 `?`
 
 `option<T> = | none | some(T)`、`result<T, E> = | failure(E) | success(T)`。取值两条路：
 `match`（穷尽）或 `?`（失败往上抛）。只关心一个变体时还可以用 `if let` / `while let`
@@ -1417,7 +1469,7 @@ while let green = colorOf(k)? { … }            // while let 的 scrutinee 里
 `` `?` on `option<i64>` needs the enclosing function to return `option<...>` ``、
 `` `?` here would change the error type from `a` to `b` ``。
 
-### 9.6 `??`：可能没有就兜底
+### 9.7 `??`：可能没有就兜底
 
 - 左边可以是 `option` / `result` / `?ref`；右边类型必须对得上
   （`left of '??' is 'i64', which always has a value` 是对普通值用 `??` 的报错）。
@@ -1664,7 +1716,7 @@ fn main() -> i32 {
 - `PAT` 只能是**一个**变体，按位置绑定载荷（`some(v)`、`pair(a, b)`）；载荷位写 `_` 表示丢弃
   （`some(_)`、`pair(a, _)`）。`_` 本身不能当 `if let` / `while let` 的模式。
 
-- 臂体与 scrutinee 里可以写 `?`（第 9.5 节）：臂体在被选中后顺序执行一次、`if let`
+- 臂体与 scrutinee 里可以写 `?`（第 9.6 节）：臂体在被选中后顺序执行一次、`if let`
   的 scrutinee 在进入分支前求值一次、`while let` 的 scrutinee 每轮求值一次 —— 都是「恰好
   求值一次」的位置，`?` 提前成语句不改变次数与顺序。
 

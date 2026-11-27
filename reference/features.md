@@ -62,11 +62,12 @@
 | 循环里换缓冲会让预留反复搬家的警告 | [language.md](language.md) · `8.3 循环里换缓冲：一条警告` | 实现 | `examples/growth-factor.extc` |
 | 运行期检查、! 与 @unchecked 两个通道、trap | [language.md](language.md) · `9. 错误与逃生舱` | 实现 | `tests/traps` |
 | 越界、陈旧句柄、冻结缓冲都在运行期确定性 trap | [language.md](language.md) · `9.1 运行时检查` | 实现 | `tests/traps` |
-| 把"应该成立"写成 ! 断言 | [language.md](language.md) · 9.2 `!`：先检查，再 trap | 实现 | `examples/bang-assign.extc` |
-| 显式放弃检查的唯一写法 | [language.md](language.md) · 9.3 `@unchecked`：唯一的 UB 通道 | 实现 | `tests/hostile` |
-| 程序自己触发的 trap 与退出码 | [language.md](language.md) · 9.4 `trap(msg)` | 实现 | `tests/traps` |
-| 可空值与错误传播 | [language.md](language.md) · 9.5 `option` / `result` 与 `?` | 实现 | `examples/option-result.extc` |
-| 空合并的求值顺序 | [language.md](language.md) · 9.6 `??`：可能没有就兜底 | 实现 | `examples/coalesce.extc` |
+| 把"应该成立"写成 ! 断言 | [language.md](language.md) · 9.3 `!`：先检查，再 trap | 实现 | `examples/bang-assign.extc` |
+| 显式放弃检查的唯一写法 | [language.md](language.md) · 9.4 `@unchecked`：唯一的 UB 通道 | 实现 | `tests/hostile` |
+| 程序自己触发的 trap 与退出码 | [language.md](language.md) · 9.5 `trap(msg)` | 实现 | `tests/traps` |
+| 可空值与错误传播 | [language.md](language.md) · 9.6 `option` / `result` 与 `?` | 实现 | `examples/option-result.extc` |
+| 循环里的下标检查提到入口一次，越界报文不变 | [language.md](language.md) · 9.2 循环里的下标检查：一个循环一次 | 实现 | `tests/ops` |
+| 空合并的求值顺序 | [language.md](language.md) · 9.7 `??`：可能没有就兜底 | 实现 | `examples/coalesce.extc` |
 | @private/@inline/@unchecked/@noCopy/@sharesStorage/@frozen/@export/@builtin/@overwrite/@ext | [language.md](language.md) · `10. 注解` | 实现 | `examples/showcase-impl.extc` |
 | 语句与表达式的分工（没有 if/match 表达式） | [language.md](language.md) · `11. 语句与表达式` | 实现 | `examples/tour-expr.extc` |
 | 表达式语句、赋值、块的作用 | [language.md](language.md) · `11.1 语句` | 实现 | `examples/tour-expr.extc` |
