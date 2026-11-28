@@ -1463,8 +1463,9 @@ while let green = colorOf(k)? { … }            // while let 的 scrutinee 里
 ```
 
 所以**可能被跳过**的只剩下面这些位置（提前会改变求值次数/时机），报
-`` `?` cannot appear here: this position may be skipped (the right side of `&&` / `||` / `??`, a loop condition, a lambda body). Bind it first: `let v = e?` ``：
-`&&` / `||` 的右侧、`??` 的右侧、`while` 条件、lambda 体。
+`` `?` cannot appear here: this position may be skipped (the right side of `&&` / `||` / `??`, a loop condition, a lambda body, an arm of a value `match`). Bind it first: `let v = e?` ``：
+`&&` / `||` 的右侧、`??` 的右侧、`while` 条件、lambda 体，以及值形态 `match` 的臂体
+（臂体是单条表达式，`?` 展开成语句时没有落点 —— 先 `let v = f()?` 再在臂里用 `v`）。
 外层函数必须返回同族类型，且**错误类型必须一样**（`?` 原样转发、不转换）：
 `` `?` on `option<i64>` needs the enclosing function to return `option<...>` ``、
 `` `?` here would change the error type from `a` to `b` ``。
@@ -1551,9 +1552,20 @@ fn main() -> i32 { return i32(add(i64(1), i64(2)) + addTwice(i64(3))) }
 （`struct literal in a condition needs parentheses`）。
 函数体内**不能**嵌套 `struct` / `fn` 声明。
 
-### 11.2 `match` 是语句
+### 11.2 `match`：语句与表达式
 
-- `match e { 变体 => 语句 … }`；分支体是**一条语句**，通常写成块。
+两种形态共用一套臂：变体名、载荷绑定、`_` 兜底、穷尽性检查都一样。
+
+| 形态 | 写法 | 臂体 | 值从哪来 |
+| --- | --- | --- | --- |
+| 语句 | `match e { 变体 => { … } }` | 一条语句（通常写成块） | 臂里自己 `return` / 赋值，不外传 |
+| 表达式 | `match e { 变体 => 表达式, … }` | 一条**表达式**，臂之间用 `,` 分隔（尾逗号可选） | 整个 `match` 是一个值 |
+
+分工按位置定：语句位置先被 `parseStmt` 认领，所以两种写法不打架 ——
+`let v = match c { … }` 是表达式形态，单独一行的 `match c { … }` 是语句形态。
+
+语句形态的规则：
+
 - 默认必须**穷尽**所有变体：漏一个报
   `` `match` does not handle `blue` -- every variant must be listed ``。
 - 想兜底就**显式**写最后一条 `_ => 语句`：它匹配上面没列出的所有变体，必须最后、不绑载荷
@@ -1561,7 +1573,53 @@ fn main() -> i32 { return i32(add(i64(1), i64(2)) + addTwice(i64(3))) }
   `` `_` matches any variant, so it binds no payload ``）。
 - 载荷位写 `_` 是**丢弃该位**（`circle(_) => …`、`pair(a, _) => …`），和整条 `_` 臂不是一回事。
 - 带载荷的变体用 `circle(r) => …` 按位置绑定；被 match 的表达式只求值一次。
-- 它是语句不是表达式：想往外传值就在分支里 `return` / 赋值。
+- 臂体是块，所以里面能写 `?`、能 `return`、能 `break`。
+
+值形态的规则：
+
+- 臂体只收**一条表达式**：写块报 `` an arm of a value `match` is an expression, not a block ``。
+- **类型**：外层给了期望类型（`let` 带注解、`return` 的返回类型、调用实参）时每条臂都按它检查，
+  字面量因此按它定类型；没有期望类型时**第一条臂**定类型，其余臂必须能无损赋给它
+  （`` the value of a `match` arm expects `i64`, found `slice<u8>` ``）。臂类型**不**自动取最宽的
+  那个 —— 想统一就写注解，让上下文去定型。
+- **穷尽性、`_` 的位置、载荷绑定**与语句形态逐条相同（同一份检查代码）。
+- **求值**：被 match 的表达式求值**一次**；只有命中的那条臂求值（`??` 的兜底、`&&` 的右侧同一规矩）。
+- **生成的 C** 是一个结果临时量 + 每条臂一次赋值，最后一条臂直接是 `else`：
+  `int64_t __extc_mv0; if (s.tag == shape_circle) { double r = s.u.circle._0; __extc_mv0 = …; } else { … }`。
+  形状与手写的「`var r` + 语句 `match` + `return r`」相同（`tests/ops/run.sh` 的 `match_expr_zero_cost`
+  逐行比对，差别只有手写 `var` 的那一次零初始化）。
+
+**不能用的位置**：值形态要先算出结果再赋值，所以只能写在「一定求值一次」的地方。可能被跳过或重复求值
+的位置（`&&` / `||` 的右侧、`??` 的兜底、循环条件）报
+`` a value `match` here cannot be evaluated ahead of time `` / `` this position may be skipped ``；
+改法是先绑定：`let v = match e { … }` 单独成句，再在需要的地方用 `v`。臂体里也不能写 `?`（它展开成语句，
+要先绑到语句位置），`??` 在臂体里可以用。
+
+```extc
+// 结果：area=6 sides=4 n=10 small=9
+use std::io
+
+type shape = | circle(f64) | rect(f64, f64) | dot
+
+fn area(s: shape) -> f64 {
+    return match s { circle(r) => 3.0 * r * r, rect(w, h) => w * h, dot => 0.0 }
+}
+
+fn sides(s: shape) -> i64 {
+    return match s { circle(r) => 0, rect(w, h) => 4, dot => 0 }
+}
+
+fn main() {
+    let r: shape = shape.rect(2.0, 3.0)
+    let c: shape = shape.circle(1.0)
+    let n: i64 = match c { circle(x) => 10, rect(w, h) => 20, _ => 30 }
+    // 期望类型（u8）决定每条臂的字面量类型
+    let small: u8 = match c { circle(x) => 9, rect(w, h) => 4, _ => 1 }
+    io::cout << f"area={area(r)} sides={sides(r)} n={n} small={i64(small)}\n"
+}
+```
+
+`if` 还是语句：它没有值形态。想按条件选值就写 `match`（枚举），或者先 `var` 一个再在分支里赋值。
 
 ### 11.3 `for` 的形态
 

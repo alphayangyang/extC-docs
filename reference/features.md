@@ -1,6 +1,6 @@
 # 特性总表：手册章节与证据的对照
 
-> 状态：当前口径（最后核对 2026-11-26）
+> 状态：当前口径（最后核对 2026-12-18）
 
 这张表回答一个问题：手册里的每一节对应哪种能力、到什么程度、由哪份证据证明。
 `tools/check_features.py` 双向核对它：表里每一行指向的手册章节必须真的存在（标题改了不跟着改，闸门红）；
@@ -69,9 +69,10 @@
 | 循环里的下标检查提到入口一次，越界报文不变 | [language.md](language.md) · 9.2 循环里的下标检查：一个循环一次 | 实现 | `tests/ops` |
 | 空合并的求值顺序 | [language.md](language.md) · 9.7 `??`：可能没有就兜底 | 实现 | `examples/coalesce.extc` |
 | @private/@inline/@unchecked/@noCopy/@sharesStorage/@frozen/@export/@builtin/@overwrite/@ext | [language.md](language.md) · `10. 注解` | 实现 | `examples/showcase-impl.extc` |
-| 语句与表达式的分工（没有 if/match 表达式） | [language.md](language.md) · `11. 语句与表达式` | 实现 | `examples/tour-expr.extc` |
+| 语句与表达式的分工（`if` 只有语句形态、`match` 两种都有） | [language.md](language.md) · `11. 语句与表达式` | 实现 | `examples/tour-expr.extc` |
 | 表达式语句、赋值、块的作用 | [language.md](language.md) · `11.1 语句` | 实现 | `examples/tour-expr.extc` |
-| match 的形态与穷尽性 | [language.md](language.md) · 11.2 `match` 是语句 | 实现 | `examples/match.extc` |
+| match 的两种形态、穷尽性与 `_` 兜底 | [language.md](language.md) · 11.2 `match`：语句与表达式 | 实现 | `examples/match.extc` |
+| 值位置的 `match`：臂是表达式、主语求值一次、生成的 C 与手写临时量相同 | [language.md](language.md) · 11.2 `match`：语句与表达式 | 实现 | `tests/ops` |
 | 三种 for：区间、数组/视图元素、迭代协议 iter()/next()/value() | [language.md](language.md) · 11.3 `for` 的形态 | 实现 | `examples/for-loops.extc` |
 | 13 个可重载运算符、派生规则、操作数按形参类型借或复制 | [language.md](language.md) · `11.4 运算符与重载` | 实现 | `tests/ops` |
 | @noCopy 类型的运算符（两侧都写 ref 形参，比较不复制） | [language.md](language.md) · `11.4 运算符与重载` | 实现 | `tests/nocopy/ops.extc` · `tests/nocopy/run.sh` |
