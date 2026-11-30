@@ -1,0 +1,191 @@
+# 线程与通道（设计稿）
+
+> 状态：**设计稿 v1** —— 尚未实现；本页是实现的判据来源。最后核对 2026-12-01。
+
+本页讲**任务并行**：多条独立的控制流，各自可以阻塞、可以有自己的事件循环。
+它与 [PARALLEL.md](PARALLEL.md) 的数据并行互不替代：`par` 切一片数据、一个纯函数；
+本页切的是不同代码、不同生命周期的工作。两者共用同一条用户模型。
+
+## 一句话模型
+
+**可变数据有唯一主人；能共享的只有只读，能传递的只有通道；引用不过线程。**
+
+衍生出的三条硬规则：
+
+1. 一个值的 `mut` 视图只在它所属的那个任务里有效 —— 没有锁、没有原子，也就没有"两个任务
+   同时写同一个值"这件事可以表达；
+2. 只读数据可以**借**给子任务，借用期由作用域决定（`nursery` 块），不靠运行期引用计数逐对象记账；
+3. 把值从 A 任务交给 B 任务，只有两条路：**移动**（`send`，源失效）或**拷贝进消息**；
+   "共享一个可变的表"这个形状不存在。
+
+## 范围
+
+| 层 | 内容 |
+|---|---|
+| v1 任务并行 | `nursery { … }`、`spawn f(…)`、`spawn { … }`、`task<T>` 句柄与 `join`、`chan<T>`、只读外借、每个任务一个 `coro::loop`、子任务 trap 传播 |
+| v2 共享只读 | `shared::Cell<T>` 快照发布（写者发布、读者取快照、旧快照按读者数归还）、`partitioned<hashMap<K,V>>` 分片容器 |
+| 非目标 | 用户可见的锁、原子、内存序；并行哈希表/树/图的并发写；工作窃取；任务池化复用（v1 一任务一线程）；设备后端；跨进程 |
+
+"并发写同一个结构"不是目标，但**分片**是：把键空间切开，每片单写者，跨片通过通道或快照
+协调。这是工业界的主流形状（单写者 + 分片 + 消息），也是这套模型能表达的形状。
+
+## 语法
+
+<!-- fragment -->
+```extc
+use std::net
+use std::sync
+use std::coro::scheduler
+
+fn acceptLoop(srv: tcp::Listener, jobs: chan<tcp::Conn>) -> i64 { … }
+fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 { … }
+
+fn serve(cfg: slice<Config>, srv: tcp::Listener) -> i64 {
+    let jobs: chan<tcp::Conn> = sync::chan(1024)
+    nursery {
+        spawn acceptLoop(srv, jobs)
+        for i in 0..8 {
+            spawn handler(jobs, cfg)
+        }
+    }
+    return 0
+}
+```
+
+形状的要点：
+
+- **`nursery` 是作用域**，不是一个句柄。块出口必须等所有子任务结束（正常结束或 trap），
+  所以"忘了 join"这种泄漏写不出来；子任务的借用期恰好等于块的作用域，编译期可见。
+- **`spawn` 是语句**，目标要么是顶层函数名加实参，要么是一个块（`spawn { … }`）。
+  目标必须是线程安全的：复用既有效果行 `effects … Thread=0`（默认 `Thread=1` 保守），
+  传递地检查，深度上限与 `par` 的 worker 一致。
+- **`task<T>`** 只在同一个 nursery 里可命名；出块以后不可持有、不可复制。detach 没有对应
+  语法：想不等待，就把生命周期放进更大的 nursery。
+- **`chan<T>` 是唯一可跨任务共享的类型**：句柄可复制、内部同步、跨线程安全。
+  元素类型 `T` 必须是"可搬进消息的拥有类型"：标量、`block<T>`、由它们组成的 `struct`、
+  `chan` 句柄；`slice`/`ref`/`mut ref`/协程句柄不行。
+
+## 三条搬运规则
+
+### 1. 只读外借（父 → 子）
+
+`spawn` 的实参可以是只读视图。编译期把它记成"借给这个 nursery 的块"，块在借用期内**冻结**：
+父线程不能增长、搬走或写它，子任务只能读。归一化到"整块一次计数"，不是逐对象引用计数 ——
+计数只发生在线程边界（spawn 与任务退出），没有逐访问的原子操作。
+
+冻结的代价是明确的：**借出期间父线程不能改这块数据**。要改，就等这一轮 nursery 结束；
+需要"边改边读"，那是 v2 快照发布的事。
+
+### 2. 移动（任务 → 任务，经通道）
+
+`send(ch, v)` 的 `v` 是**移动**：发送后源失效（与 `drop` 后不可用同一套检查）。
+实现上不拷贝数据：发送时在一个**独立的短命 arena** 里构造消息，把整个 arena 挂到通道上；
+接收方 `recv` 时把该 arena 挂进自己的作用域，作用域到期整块归还。于是"跨线程传一个连接对象"
+的代价是一次指针交接，不是一次深拷贝。
+
+`chan` 的契约：有界（容量 > 0 时发送方阻塞）、先进先出、`close` 之后剩余元素照常可读、
+读空返回 `none`。通道对象本身活在进程堆上，句柄全部归还时释放。
+
+### 3. join 取回（子 → 父）
+
+`join` 得到一个值，值的存储归属必须跟着搬：任务退出时把它的 arena **挂到当前作用域的
+arena 链上**（O(1)），由父作用域到期统一归还。子任务分配的所有块因此都"搬回"了父线程，
+不需要逐块复制，也不需要在任务退出时销毁 arena。
+
+## 示例：一个连接的交接
+
+<!-- fragment -->
+```extc
+fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 {
+    var lp: mut loop = scheduler::make()
+    lp.watch(tcp::fd(listenFd), sync::chanFd(jobs))
+    for {
+        if let some(c) = sync::tryRecv(jobs) {
+            lp.add(tcp::fd(c), c.handle())
+        }
+        lp.step()
+    }
+    return 0
+}
+```
+
+要点：**每个任务一个自己的事件循环**，不共享。通道带一个 eventfd，可以直接进现有的 epoll，
+所以"协程等一个通道"不需要新机制，也不需要条件变量参与调度。跨线程唤醒只有通道这一个方向。
+
+## 规则清单（每条一个负例）
+
+| # | 规则 | 拒绝时的文案 |
+|---|---|---|
+| R1 | `spawn` 目标必须线程安全（`Thread=0`，传递） | `spawn target has thread effects` |
+| R2 | `mut ref`/`mut slice` 不能跨任务 | `cannot lend a mutable view to a task` |
+| R3 | 只读外借在 nursery 内冻结（父不能写/增长/搬走） | `cannot write through a view lent to a nursery` |
+| R4 | 线程之间不共享模块级 `var` | `module-level variable is shared across threads` |
+| R5 | `send` 是移动，源随后不可用 | `use of moved value` |
+| R6 | `task` 句柄不可离开它的 nursery | `task handle escapes its nursery` |
+| R7 | 通道元素必须是可搬类型 | `this type cannot cross a channel` |
+| R8 | 协程句柄、`ref`、`loop` 不可跨任务 | `this type cannot cross a thread` |
+| R9 | 任务数有上限（默认 256），超了运行期 trap | `too many live tasks (limit 256)` |
+
+trap 语义：子任务 trap ⇒ 记下第一个 trap，nursery 出口按 spawn 顺序 join，把第一个 trap
+的原始信息重放到父任务，进程退出码非零。**第一版不做中途取消**：trap 之后其余任务各自跑完；
+取消点（通道操作、事件循环一步、显式检查）留给后续版本。
+
+## 运行时
+
+| 对象 | 形状 |
+|---|---|
+| 任务 | `pthread` 一条，栈 512 KB，自带 `extc_arena`；`join` 时 arena 挂到父链 |
+| 通道 | 进程堆上的对象：互斥量 + 两个条件变量 + 环形下标 + eventfd；元素槽是 `(arena*, root)` |
+| 消息 | 独立短命 arena；`send` 构造、`recv` 采用，作用域到期整块归还 |
+| 计数 | 只在线程边界：借出块的 `users` 在 spawn 加、任务退出减；归零才释放 |
+
+回收的形状继承既有规则：**谁 arena 谁回收**。子任务的 arena 跟着子任务走（或搬回父作用域），
+父借出的块按整块计数活着 —— 收集器不需要跨线程同步，也没有"全局根表"。
+
+## v2：共享只读的快照
+
+"读多写少"是唯一需要真正共享的形状：缓存、路由表、配置。形态是单写者 + 快照发布，
+不给用户可见的原子：
+
+<!-- fragment -->
+```extc
+let idx: shared::Cell<Index> = shared::cell(Index::empty())
+idx.publish(buildIndex())          // 写者：新快照进独立 region，指针交换
+let snap = idx.snapshot()          // 读者：整块 retain，之后只读
+let e: ref Entry = snap.at(k)      // 借用期 ≤ snap
+```
+
+- 发布单元由用户定：一次 `publish` 换一整份快照，没有"局部更新"的语义（局部更新属于
+  锁或并行结构，不在目标里）；
+- 旧快照在最后一个读者离开时整块归还（region 引用计数，不是逐对象计数）；
+- 读者看不见原子、看不见内存序：`snapshot()` 的借用期由既有借用分析管，写者不能持有
+  快照再发布同一格；
+- `partitioned<hashMap<K,V>>` 是配套的分片容器：N 份 + `part(k)` 路由，**它本身不线程安全**，
+  语义是"按 key 分片的编译期所有权"；debug 模式下带"每片记录最后访问线程"的断言。
+
+## 判据（先红后绿）
+
+编译期：
+
+1. R1–R8 每条一个负例，必须编译失败且文案固定；
+2. 借用期检查：借出的视图在 nursery 内被写 / 被 drop / 被再次借出为 `mut`，必须失败；
+3. 正例：`spawn` + 只读外借 + 通道三件组合能编过；
+4. 生成代码里除了运行期的线程原语，不出现别的调度机制。
+
+运行期：
+
+5. 等价与确定性：同一程序跑 20 次，stdout 与退出码逐位相同；可见顺序由程序决定（每个发送
+   方 FIFO），不依赖调度；
+6. trap 传播：子任务 trap ⇒ 父进程退出码非零，且 stderr 含子任务的原始 trap 信息；
+7. 无泄漏：10,000 次 spawn/join 与 1,000,000 条消息之后，分配计数归零、常驻内存不增长；
+8. 借用期安全：借出的块在父作用域被提前释放必须是编译失败，而不是运行期概率；
+9. 并发正确性：ThreadSanitizer 下跑通道 + 8 个 handler + 快照发布，零报告；
+10. 性能下限：spawn+join < 100 µs；4 线程 1M 条 i64 消息吞吐 > 1 M/s（口径写进基准报告）。
+
+## 与既有机制的关系
+
+- `par` 不变：它继续用常驻池与"只写自己槽位"的分区证明，与本页的 nursery 互不影响；
+  任务内部可以再写 `par`（池线程再进 `par` 时退回单线程，现有规则）。
+- 效果行 `Thread=0/1` 复用，不新增效果；超时与取消不引入新效果。
+- 借用分析扩一个"借给任务"的作用域种类，冻结位复用既有的整块冻结。
+- 回收不新增机制：整块计数 + arena 挂链，就是既有规则在多线程下的用法。

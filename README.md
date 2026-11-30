@@ -59,7 +59,8 @@ extC 是一门编译到 C11 的系统语言：没有虚拟机、没有共享运�
 | [DESTRUCTORS](design/DESTRUCTORS.md) | 析构：`@drop` 的全部时机与顺序 |
 | [RECLAMATION](design/RECLAMATION.md) | 四层回收：按分配点选策略、运行期何时整体删掉 |
 | [WEAK-REFS](design/WEAK-REFS.md) | 弱引用：24 字节句柄、目标死亡零工作 |
-| [PARALLEL](design/PARALLEL.md) | `par` 的证明义务；线程与回收的规则 |
+| [PARALLEL](design/PARALLEL.md) | `par` 的证明义务：写集、分区、归约与限制集 |
+| [THREADS](design/THREADS.md) | 任务并行：nursery、通道、只读外借、快照发布（设计稿）|
 | [EFFECTS](design/EFFECTS.md) | `request`/`suspend`/`handle`：等待是类型、驱动器是词法作用域 |
 | [FUSION](design/FUSION.md) | 视图融合：什么形状能合、逐位一致的硬约束 |
 | [BOUNDS-CHECK-HOISTING](design/BOUNDS-CHECK-HOISTING.md) | 循环入口的边界检查前移：行程区间、三段证明、与 IRCE 的差别 |
