@@ -1,6 +1,6 @@
 # 线程与通道（设计稿）
 
-> 状态：**设计稿 v1** —— 检查器、运行时地基（M2）、只读外借（M3）与通道运行期（M4）已按本页落地；块形态与快照发布尚未落地。本页是实现的判据来源。最后核对 2026-12-01。
+> 状态：**设计稿 v1** —— 检查器、运行时地基（M2）、只读外借（M3）、通道运行期（M4）与块形态（M5）已按本页落地；快照发布与分片容器尚未落地。本页是实现的判据来源。最后核对 2026-12-01。
 
 本页讲**任务并行**：多条独立的控制流，各自可以阻塞、可以有自己的事件循环。
 它与 [PARALLEL.md](PARALLEL.md) 的数据并行互不替代：`par` 切一片数据、一个纯函数；
@@ -87,6 +87,40 @@ fn serve(cfg: slice<Config>, srv: tcp::Listener) -> i64 {
 `join` 与 `fd` 只读，`let` 绑定即可。`stdlib/std/sync.extc` 还会提供 `fn chan<T>(capacity: i64)`
 作为 `withCap` 的包装（随 M4 的通道运行期一起进标准库），让 `let c: chan<i64> = sync::chan(16)`
 这种写法不必重复类型实参。
+
+### 块形态：`spawn { … }`
+
+`spawn` 后面跟一个块，就是**块形态**：类型是 `task<unit>`（块没有返回值）。
+
+```extc
+fn main() -> i32 {
+    let base: i64 = 21
+    var jobs: chan<i64> = chan<i64>::withCap(4)
+    nursery {
+        spawn { jobs.send(base * 2) }      // 读到的 base 与 jobs 都是捕获
+        match jobs.recv() {
+            some(v) => println(v)
+            none => trap("closed early")
+        }
+    }
+    return 0
+}
+```
+
+语义按一条规则落地：**块里读到的外层绑定是捕获，按值进入任务**。只读视图的外借同样适用
+（借用期是这个 nursery）。实现上块被收成一个**私有顶层函数**，捕获成为它的参数，所以
+R1（线程安全）、R2（不能借出可变视图）、R4（不能碰模块级 `var`）、R8（不可搬运的类型）
+与只读外借的冻结**原样适用**，没有第二套规则。
+
+由此推出的三件事：
+
+- 块里给捕获赋值只改**副本**，父线程的绑定不变（值是搬进任务的，不是共享的）；
+- 块里不能用模块级 `var`，也不能写 lambda（lambda 带着外层帧，跨线程没有对应规则）；
+  泛型函数体里也不能写块形态（捕获的类型可能依赖类型参数，需要按实例再开一套函数）；
+- 嵌套 nursery 合法：内层出口 join 内层任务，外层任务继续跑，外层 nursery 出口再 join 它。
+
+v1 在 trap 之后**不取消**：一个任务 trap 过，其余任务照常跑到结束，nursery 出口按 spawn 序
+join 完所有任务，然后进程退出码非零、stderr 只有第一条 trap 信息。
 
 ## 三条搬运规则
 
@@ -204,7 +238,7 @@ let e: ref Entry = snap.at(k)      // 借用期 ≤ snap
 | M2 | 运行时地基：每任务一条 `pthread`（栈 512 KB、上限 256）、任务 arena、`join` 时块链并入父 home arena、trap 经 `extc_die` 钩子 `longjmp` 捕获、4 条真跑判据 | 完成 |
 | M3 | 只读外借的冻结（记在实参的根绑定上、嵌套用栈恢复）、每任务一个 `coro::loop`（地方表/`dyn` 槽表/协程表按线程分开，任务退出时经弱钩子归还） | 完成 |
 | M4 | `chan<T>` 运行期：互斥量 + 两个条件变量 + 环形队列 + eventfd；消息按值拷贝、接收即归还；`withCap`/`send`/`recv`/`tryRecv`/`close`/`fd` 六个方法发射；5 条真跑判据（收发、背压、千条消息、结构体消息、eventfd 可读） | 完成 |
-| M5 | `spawn { … }` 块形态、嵌套 nursery、trap 后的保守取消点 | 待做 |
+| M5 | `spawn { … }` 块形态（块收成一个私有顶层函数，捕获按值成为它的参数）、嵌套 nursery、trap 之后不取消（其余任务跑完、按 spawn 序 join、退出码非零） | 完成 |
 | M6 | 并发门禁：`tests/threads` 进提交档、ThreadSanitizer 进夜间档 | 待做 |
 | M7–M8 | `shared::Cell<T>`、分片容器 | 待做 |
 
