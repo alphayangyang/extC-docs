@@ -1,6 +1,6 @@
 # 线程与通道（设计稿）
 
-> 状态：**设计稿 v1（实现到 M7）** —— 检查器、运行时地基（M2）、只读外借（M3）、通道运行期（M4）、块形态（M5）、并发门禁（M6）与只读快照发布（M7）已按本页落地；分片容器（M8）尚未落地。本页是实现的判据来源。最后核对 2026-12-01。
+> 状态：**设计稿 v1（实现到 M8）** —— 检查器、运行时地基（M2）、只读外借（M3）、通道运行期（M4）、块形态（M5）、并发门禁（M6）、只读快照发布（M7）与分片容器（M8）已按本页落地。本页是实现的判据来源。最后核对 2026-12-01。
 
 本页讲**任务并行**：多条独立的控制流，各自可以阻塞、可以有自己的事件循环。
 它与 [PARALLEL.md](PARALLEL.md) 的数据并行互不替代：`par` 切一片数据、一个纯函数；
@@ -23,7 +23,7 @@
 | 层 | 内容 |
 |---|---|
 | v1 任务并行 | `nursery { … }`、`spawn f(…)`（表达式，类型 `task<T>`）、`spawn { … }`、`task<T>::join`、`chan<T>` 的构造/发送/接收/关闭/`fd`、只读外借、每个任务一个 `coro::loop`、子任务 trap 传播 |
-| v2 共享只读 | `shared<T>` 快照发布（写者 `publish` 整份交换、读者 `snapshot` 取句柄、旧快照按引用计数归还）、`partitioned<hashMap<K,V>>` 分片容器 |
+| v2 共享只读 | `shared<T>` 快照发布（写者 `publish` 整份交换、读者 `snapshot` 取句柄、旧快照按引用计数归还）、`partitionedMap<K, V>` 分片容器（8 片 + `partOf` 路由 + `takeShard`/`putShard` 搬家） |
 | 非目标 | 用户可见的锁、原子、内存序；并行哈希表/树/图的并发写；工作窃取；任务池化复用（v1 一任务一线程）；设备后端；跨进程 |
 
 "并发写同一个结构"不是目标，但**分片**是：把键空间切开，每片单写者，跨片通过通道或快照
@@ -191,6 +191,14 @@ fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 {
 | R8 | 协程句柄、`ref`、`loop` 不可跨任务 | `this type cannot cross a thread` |
 | R9 | 任务数有上限（默认 256），超了运行期 trap | `too many live tasks (limit 256)` |
 
+**R7/R8 的通行证是 `@owning`**：结构体标上它，等于作者签名「这个值带的每个指针都指向它自己
+拥有的存储，`@drop` 把那片交还」，于是整个值可以搬过通道、搬给任务；检查器仍然继续查**存储
+里装的东西**能不能走（视图按元素类型判，`ref` 字段仍拒 —— 目标没跟着来）。`string`、
+`buf<T>`、`dense::block<T>`、`partitionedMap<K, V>` 都标了它；`@buffer` 是同一承诺在
+`new T[n]` 家族里的写法。反方向有两条收紧：`snapshot<T>` 句柄不能跨线程（可复制的普通值，
+复制过去会双重 `release`）；元素带 `@drop` 的类型不能进快照（快照只 `free` 字节、不跑元素
+钩子，`shared<string>` 在类型层被拒）—— 拥有存储的值要跨线程就走通道。
+
 trap 语义：子任务 trap ⇒ 该线程先把原始信息打到 stderr（`extc_die` 上挂的任务钩子
 `longjmp` 回线程入口，不结束进程），nursery 出口按 spawn 顺序 join 完所有任务，只要有任务
 trap 过，进程退出码非零。**第一版不做中途取消**：trap 之后其余任务各自跑完；
@@ -202,7 +210,8 @@ trap 过，进程退出码非零。**第一版不做中途取消**：trap 之后
 |---|---|
 | 任务 | `pthread` 一条，栈 512 KB，自带 `extc_arena`；`join` 把子 arena 的块链尾接到父的 home arena（O(块数)，不逐块复制），父帧退出时统一释放 |
 | 通道 | 进程堆上的对象：互斥量 + 两个条件变量 + 环形下标 + eventfd；一个槽是消息值的一份拷贝（`malloc`/`free`），`close` 只改标志 |
-| 消息 | 第一版是按值拷贝的一格：`send` 复制、`recv` 取走并立即归还；元素限定为自包含值，所以不需要消息 arena |
+| 消息 | 一格按值搬的槽：拥有元素的 `send` 是**移动**（R5，源随后不可用）、`@value` 元素**克隆**一份；`recv` 取走并立即归还；元素守 R7，所以不需要消息 arena |
+| 分片容器 | 纯 stdlib，没有新的运行期对象：定长数组里的 8 份 `hashMap`；`takeShard`/`putShard` 发成 `elemTake`/`elemPut` 的搬移 |
 | 外借 | 编译期：实参的根绑定带一个"借给这个 nursery"的行号，写/增长/搬走/`drop` 都查它；没有运行期计数 |
 | 线程本地状态 | 地方表、`dyn` 槽表、协程帧表与任务表都按线程各一份（`_Thread_local`）；任务退出时经弱符号钩子归还自己那份，`main` 线程的表随进程结束 |
 
@@ -240,8 +249,31 @@ snap.release()                              // 显式归还；最后一个读者
   句柄，写者改一半被读到的形状不存在；
 - 空的 `shared<T>` 出生就持一块 `len() = 0` 的快照，所以 `snapshot()` 总有值、不用
   `option`；
-- `partitioned<hashMap<K,V>>`（M8）是配套的分片容器：N 份 + `part(k)` 路由，**它本身不
-  线程安全**，语义是按 key 分片的编译期所有权；debug 模式下带每片记录最后访问线程的断言。
+### 分片：`partitionedMap<K, V>`
+
+写多、但键空间可以切开，是第二个需要形状的场景：8 片独立的 `hashMap<K, V>` 加一次路由。
+它不提供锁，也不允许多个任务同时碰同一片 —— 给的是**按片的所有权**：一片同一时刻只有一个主人。
+
+<!-- fragment -->
+```extc
+var m: partitionedMap<i64, i64> = partitionedMap<i64, i64>::withCap(16)
+m.put(i64(7), i64(70))                                    // 按 partOf(k) 路由，片内是普通 hashMap
+var shard: hashMap<i64, i64> = m.takeShard(i64(0))        // 整片搬出来：容器里那一格变空槽
+let back: bool = m.putShard(i64(0), shard)                // 任务交回后装回空槽
+```
+
+- 片数写死在字段类型里（定长数组 `[8]hashMap<K, V>`）：元素引用只给定长数组，数组长度必须是
+  字段类型的一部分；`const` 泛型参数只给函数，所以片数是模块里的一个常量；
+- 路由只有一条：`partOf(k)` = `(k.hash() & HASH_MASK) % 8`（`hash()` 的负数先清符号位）；
+- 「在外借」是运行期的一格簿记，不是锁：`takeShard` 把整片搬出、`onLoan` 为 true，`len` /
+  `capacity` / `bytesOf` / `clear` 只算在家的片；对借走的片调 `shard` / `shardMut` 会 trap；
+  `release` 时有片在外借也 trap（那片会被漏掉）。这些 trap 让「一片两个主人」在第一时间变成
+  一条能读的诊断，而不是事后的一条数据竞争；
+- 整张表是 `@owning`：没有片在外借时它与内部所有表的存储可以整体搬给另一个任务；有片在外借时
+  仍可作为 `mut ref` 接收者继续填别的片；
+- 配套形状：8 个 handler 各领一片，任务里填表、`join` 把表交回、主线程装回；条数走通道、
+  每片大小走快照发布（`tests/threads/run_partitioned.extc` 就是这条判据）；
+- 它不改变单表语义：片内的 `put` / `get` / `remove` / `len` 与 `hashMap` 逐条相同。
 
 ## 落地进度
 
@@ -252,10 +284,9 @@ snap.release()                              // 显式归还；最后一个读者
 | M3 | 只读外借的冻结（记在实参的根绑定上、嵌套用栈恢复）、每任务一个 `coro::loop`（地方表/`dyn` 槽表/协程表按线程分开，任务退出时经弱钩子归还） | 完成 |
 | M4 | `chan<T>` 运行期：互斥量 + 两个条件变量 + 环形队列 + eventfd；消息按值拷贝、接收即归还；`withCap`/`send`/`recv`/`tryRecv`/`close`/`fd` 六个方法发射；5 条真跑判据（收发、背压、千条消息、结构体消息、eventfd 可读） | 完成 |
 | M5 | `spawn { … }` 块形态（块收成一个私有顶层函数，捕获按值成为它的参数）、嵌套 nursery、trap 之后不取消（其余任务跑完、按 spawn 序 join、退出码非零） | 完成 |
-| M6 | 并发门禁：`tests/threads` 进提交档与 CI（M6 时 34 项，M7 后 41 项、约 4 s）；`gate-tsan` 把可运行线程用例放进 ThreadSanitizer 构建，要求零报告，并且自带注入自测（合成竞争必须被报出）（M6 时 14 例，M7 后 18 例）| 完成 |
+| M6 | 并发门禁：`tests/threads` 进提交档与 CI（M6 时 34 项，M8 后 45 项、约 4 s）；`gate-tsan` 把可运行线程用例放进 ThreadSanitizer 构建，要求零报告，并且自带注入自测（合成竞争必须被报出）（M6 时 14 例，M8 后 21 例）| 完成 |
 | M7 | 只读快照发布：`shared<T>` 写者发布整份 `slice<T>`、`snapshot<T>` 读者句柄（`len`/`at`/`release`）、引用计数快照、元素守 R7、7 条用例（单线程、旧快照存活、两个 reader 任务、边发布边读）| 完成 |
-| M8 | 分片容器 `partitioned<…>`：N 份 + `part(k)` 路由、本身不线程安全、debug 每片记录最后访问线程 | 待做 |
-| M7–M8 | `shared::Cell<T>`、分片容器 | 待做 |
+| M8 | 分片容器 `partitionedMap<K, V>`：8 片定长数组 + `partOf` 路由、`takeShard`/`putShard` 搬家（在外借的片不在容器里）、本身不线程安全；`@owning` 让自包含值可跨线程（R7/R8 的通行证）；通道 `send` 改成「拥有元素移动、`@value` 元素克隆」；快照元素拒 `@drop`；8 个 handler 分工的并发用例 + 分片单测 | 完成 |
 
 M1 期间 `nursery` 与 `spawn` 只被检查、不被发射；M2 已把发射接上：`nursery` 发成
 `extc_nursery_open/add/close`，`spawn` 发成站点上一个参数结构体加一条 `pthread`，`join` 发成
@@ -288,6 +319,19 @@ slice 存进一个临时、再发 `extc_cell_publish(cell, p.data, p.len)`，`sn
 的名字，而 prelude 的保留定义会把它顶掉。结论是不把常用词变成语言的保留名，改用
 `shared<T>`/`snapshot<T>`（内部 C 类型与 plan 位不变，只改用户可见的名字）。
 
+M8 没有新增运行期对象：`partitionedMap` 是纯 stdlib（一份 `[8]hashMap<K, V>` 加每片一格簿记），
+`takeShard`/`putShard` 分别发成 `elemTake`/`elemPut` 的搬移。语言这一侧补的是**值能不能走**：
+新属性 `@owning` 让自包含容器第一次过 R7/R8；通道 `send` 这一侧把拥有元素的实参标成移动
+（此前只按字节拷一格、源随后仍跑 `@drop`，消息指向已归还的块 —— 这条真竞争由 TSan 在跨任务
+传容器的用例上抓到），`@value` 元素则克隆一份；快照那边反过来收紧：元素带 `@drop` 在类型层
+就拒。另有两个真 bug 记在这里：一是「按值 `@noCopy` 形参被 `return`」先跑了形参 `@drop` 再把
+值交给调用者，`hashMap` 的块当场悬垂，修法是把这种返回记成移动、让形参 `@drop` 跳过它
+（`@value` 形参仍走 `clone`，语义不变）；二是泛型体里对定长数组字段取 `[..]` 视图，`slice<T>`
+的具体实例在发射时才诞生、单元闭包看不见，生成的 C 里那个 typedef 不存在 —— 修法是「数组单元
+必然带来 `slice<元素>` 单元」，对任何数组字段通用。分片容器的边界也写清楚：今天有 rc 治理分配点
+（`new T`、`alloc<T>(n)`、单值 `@overwrite` 格）的编译单元还不能 `spawn`（门禁文案
+`spawn: the reclamation layer cannot cross tasks yet`）；容器（`buf` 的缓冲区基质、`hashMap` 的块）
+与 `shared<T>` 不走这套治理，不受此限，回收运行时线程化是独立工程。
 
 ## 判据（先红后绿）
 
@@ -305,9 +349,9 @@ slice 存进一个临时、再发 `extc_cell_publish(cell, p.data, p.len)`，`sn
 6. trap 传播：子任务 trap ⇒ 父进程退出码非零，且 stderr 含子任务的原始 trap 信息；
 7. 无泄漏：10,000 次 spawn/join 与 1,000,000 条消息之后，分配计数归零、常驻内存不增长；
 8. 借用期安全：借出的块在父作用域被提前释放必须是编译失败，而不是运行期概率；
-9. 并发正确性：ThreadSanitizer 下跑通道 + 8 个 handler + 快照发布，零报告。今天由 `gate-tsan`
-   守着 18 个可运行的线程用例（收发、背压、块形态、嵌套、trap、协程、快照发布与双读者压力）；
-   通道 + 多 handler 的完整形状要在 M8 之后补进同一份语料；
+9. 并发正确性：ThreadSanitizer 下跑通道 + 8 个 handler + 快照发布，零报告。由 `gate-tsan` 守着
+   21 个可运行的线程用例（收发、背压、块形态、嵌套、trap、协程、快照发布与双读者压力、容器
+   过通道的搬运、8 个 handler 各领一片的分片形状）；
 10. 性能下限：spawn+join < 100 µs；4 线程 1M 条 i64 消息吞吐 > 1 M/s（口径写进基准报告）。
 
 ## 与既有机制的关系

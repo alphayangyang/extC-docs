@@ -10,6 +10,7 @@
 |---|---|
 | `use std::io` | 控制台与文件 I/O（**门面**：实现分在 `std/io.extc`、`std/io/fmt.extc`、`std/io/err.extc`） |
 | `use std::data::map` | 有序映射容器 |
+| `use std::data::partitioned` | 分片哈希表：8 份 `hashMap` + 按 key 路由，一片可以整张搬给任务 |
 | `use std::hash::digest` | SHA-256 |
 | `use std::coro::scheduler` | 协程调度器 |
 | `use std::tui` | 终端屏幕对象与按键解码（raw 模式 + ANSI） |
@@ -85,6 +86,9 @@ prelude 是编译器在每个编译单元前先过一遍的一段 extC 源码。
   `clear`/`compact`/`release`/`remove` 逐元素跑钩子），所以 `hashMap<string, i32>` 这类拥有元素的容器可用。
 - **`map` / `set` 系列**：B+ 树的七块平坦列（键、值、子、节点标量）全部是 `block<T>`，同样 `@noCopy`、
   元素所有权已接；`release()` 整批归还，`shrinkToFit()` 缩高水位。
+- **`partitionedMap<K, V>`**：不引入新存储 —— 定长数组里的 8 份 `hashMap<K, V>`（每片仍是自己的
+  三列块），加一格「这片在外借」的簿记。`@noCopy` + `@owning`：没有片在外借时整表可以整体搬到
+  另一个任务，读写的仍然是普通哈希表。
 
 这些容器的存储是它们**自己的**，不是帧里的一段：换缓冲时旧片当场归还，所以"反复建、反复丢"是
 稳态内存。三种存储（帧、缓冲区基质、对象表）各自适合什么、以及选错的代价，见[内存模型](../design/MEMORY-MODEL.md)。
@@ -493,6 +497,72 @@ fn main() -> i32 {
 ```
 实测：`new=true again=false len=1`。
 
+### `partitionedMap<K, V>`：分片哈希表
+
+`partitionedMap<K, V>`（`std::data::partitioned`）是**8 片 `hashMap<K, V>` 加一次路由**：键落到
+哪一片只由 `k.hash()` 决定（`partOf`），片内的表就是普通哈希表 —— 分片不改变任何单表语义。
+
+| 项 | 语义 |
+|---|---|
+| 形状 | 定长数组 `[8]hashMap<K, V>`，加每片一格「在外借」簿记 |
+| 片数 | 8，写在字段类型里（元素引用只给定长数组，数组长度是类型的一部分；`const` 泛型参数只给函数）|
+| 路由 | `partOf(k)` = `(k.hash() & HASH_MASK) % 8`，`hash()` 的负数先清符号位 |
+| 所有权 | `noCopy` + `owning`：没有片在外借时整表可以整体搬到另一个任务 |
+| 线程安全 | **不**：它给的是按片的所有权形状，一片同一时刻只有一个主人 |
+| 搬家 | `takeShard(i)` 把一片整张搬出来（容器里那一格变空槽、`onLoan(i)` 为 true），`putShard(i, m)` 装回空槽 |
+| 在家 / 外借 | `len` / `capacity` / `bytesOf` / `clear` 只算在家的片；对借走的片调 `shard` / `shardMut` 会 trap |
+| 收尾 | `release()` 逐片交还；有片在外借时 trap（那片会被漏掉）|
+
+方法：`withCap(shardCap)`（八片各预留 `shardCap` 个桶）· `parts` · `partOf` ·
+`put` / `[]=` · `get` / `[]` · `contains` · `remove` · `take` · `len` · `capacity` ·
+`bytesOf` · `clear` · `shard`（只读引用）· `shardMut`（可写引用）· `onLoan` ·
+`takeShard` · `putShard` · `release`。
+
+```extc
+use std::io
+use std::data::hashMap
+use std::data::partitioned
+
+fn main() -> i32 {
+    var m: partitionedMap<i64, i64> = partitionedMap<i64, i64>::withCap(i64(4))
+    var i: i64 = 0
+    while i < 40 {
+        let _new: bool = m.put(i, i * i64(10))
+        i += 1
+    }
+    let k: i64 = 7
+    println("parts=", m.parts(), " part7=", m.partOf(ref k), " len=", m.len(), " get7=", m.get(i64(7)) ?? i64(-1))
+    println("shard0=", m.shard(i64(0)).len())
+    var taken: hashMap<i64, i64> = m.takeShard(i64(0))
+    println("loan=", m.onLoan(i64(0)), " lent=", m.len(), " taken=", taken.len())
+    let _back: bool = m.putShard(i64(0), taken)
+    println("loan2=", m.onLoan(i64(0)), " len2=", m.len())
+    m.release()
+    return 0
+}
+```
+实测：`parts=8 part7=0 len=40 get7=70 / shard0=6 / loan=true lent=34 taken=6 / loan2=false len2=40`。
+
+跨任务用法是**按片搬家**，不是共享同一张表：
+
+<!-- fragment -->
+```extc
+// 主线程：第 i 片整张搬出来，容器里那一格变空槽
+var shard: hashMap<i64, i64> = m.takeShard(i)
+// 任务：收下这张表，随便读写，再把所有权交回
+let back: bool = m.putShard(i, shard)
+```
+
+要点：
+
+- 一片同一时刻只有一个主人：`takeShard` 之后容器里那一格是空槽、`onLoan` 为 true，这时
+  `len` / `capacity` / `bytesOf` / `clear` 都跳过它，`shard` 会在它上面 trap —— 「一片两个主人」
+  在第一时间变成一条能读的诊断，而不是事后的一条数据竞争；
+- 交回的路只有 `putShard`：它只填空槽，槽里已经有表就 trap（装进去会丢掉那张表）；
+- 跨任务的形状：8 个 handler 各领一片，任务里填表、`join` 交回、主线程装回；条数走通道、
+  每片大小走 `shared<T>` 快照发布（`tests/threads/run_partitioned.extc` 是这条判据）；
+  `@owning` 让整表在「没有片在外借」时也能直接搬给一个任务；
+- 线程模型与所有权规则见 [THREADS](../design/THREADS.md)，单表语义见上面 `hashMap` 一节。
 ### `linMap` / `linSet`：线性（只要求键上的 `==`）
 
 键不是整数、表又小的时候用它：查找是 O(n) 次 `==`，**不需要 hash**（类型参数上的 `==` 支持，
