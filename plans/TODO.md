@@ -135,12 +135,16 @@
 - 通用并发（任务并行）：把 [`THREADS.md`](../design/THREADS.md) 的设计稿变成代码。
   用户模型一句话 —— **可变数据有唯一主人，能共享的只有只读**。用户写并发时不该出现
   「线程 / 锁 / 共享 / 原子」这些词。范围与判据在该页；施工顺序：
-  · v1 词汇：`nursery`、`spawn`、`task<T>`/`join`、`chan<T>`、只读外借、每任务一个
+  · v1 词汇：`nursery`、`spawn`（表达式，类型 `task<T>`）、`task<T>::join`、`chan<T>`
+    的 `withCap`/`send`/`recv`/`tryRecv`/`close`/`fd`、只读外借、每任务一个
     `coro::loop`、子任务 trap 传播；
   · v2 词汇：`shared::Cell<T>` 快照发布、`partitioned<hashMap<K,V>>` 分片容器；
-  · 先做的判据：R1–R8 八条负例、借用期安全、trap 传播、10,000 次 spawn/join 无泄漏、
+  · 先做的判据：R0–R8 九条负例、借用期安全、trap 传播、10,000 次 spawn/join 无泄漏、
     TSan 零报告、spawn+join < 100 µs、4 线程消息吞吐 > 1 M/s；
   · 不做：锁、原子、内存序、并行哈希表、工作窃取、任务池化、设备后端。
+  · 进度：M1（语法 + 检查器 + `tests/threads` 的 3 正例 / 8 反例）完成，`nursery` 已能过
+    类型检查但发射阶段诚实报错；M2 起做运行时（pthread 任务、arena 挂链、trap 传播），
+    再到通道、块形态 `spawn`、TSan 门禁、快照发布。里程碑表在该页「落地进度」。
   已有的「切块算 + 归约」不动（`par i in 0..n`、二维折叠、仿射证明、`seq` 的
   `sum`/`count`/`max`/`min`，见 [`PARALLEL.md`](../design/PARALLEL.md)）。
 - 失败处理的后续：`?` 已覆盖任意语句值位置（见 [`language.md`](../reference/language.md) 的「option / result 与 ?」；短路右值与循环条件仍拒绝）。

@@ -1,6 +1,6 @@
 # 线程与通道（设计稿）
 
-> 状态：**设计稿 v1** —— 尚未实现；本页是实现的判据来源。最后核对 2026-12-01。
+> 状态：**设计稿 v1** —— 检查器已按本页落地，运行时与代码生成尚未落地；本页是实现的判据来源。最后核对 2026-12-01。
 
 本页讲**任务并行**：多条独立的控制流，各自可以阻塞、可以有自己的事件循环。
 它与 [PARALLEL.md](PARALLEL.md) 的数据并行互不替代：`par` 切一片数据、一个纯函数；
@@ -22,7 +22,7 @@
 
 | 层 | 内容 |
 |---|---|
-| v1 任务并行 | `nursery { … }`、`spawn f(…)`、`spawn { … }`、`task<T>` 句柄与 `join`、`chan<T>`、只读外借、每个任务一个 `coro::loop`、子任务 trap 传播 |
+| v1 任务并行 | `nursery { … }`、`spawn f(…)`（表达式，类型 `task<T>`）、`spawn { … }`、`task<T>::join`、`chan<T>` 的构造/发送/接收/关闭/`fd`、只读外借、每个任务一个 `coro::loop`、子任务 trap 传播 |
 | v2 共享只读 | `shared::Cell<T>` 快照发布（写者发布、读者取快照、旧快照按读者数归还）、`partitioned<hashMap<K,V>>` 分片容器 |
 | 非目标 | 用户可见的锁、原子、内存序；并行哈希表/树/图的并发写；工作窃取；任务池化复用（v1 一任务一线程）；设备后端；跨进程 |
 
@@ -56,14 +56,37 @@ fn serve(cfg: slice<Config>, srv: tcp::Listener) -> i64 {
 
 - **`nursery` 是作用域**，不是一个句柄。块出口必须等所有子任务结束（正常结束或 trap），
   所以"忘了 join"这种泄漏写不出来；子任务的借用期恰好等于块的作用域，编译期可见。
-- **`spawn` 是语句**，目标要么是顶层函数名加实参，要么是一个块（`spawn { … }`）。
-  目标必须是线程安全的：复用既有效果行 `effects … Thread=0`（默认 `Thread=1` 保守），
-  传递地检查，深度上限与 `par` 的 worker 一致。
+- **`spawn` 是表达式，类型 `task<T>`**：`T` 是被调函数的返回类型，返回 `void` 时是 `unit`。
+  写成 `let t = spawn f(x)` 就能后接 `t.join()`；只写 `spawn f(x)` 作语句就是丢掉句柄，
+  出口照样等待（等待是 nursery 的属性，不是 join 的属性）。目标要么是顶层函数名加实参，
+  要么是一个块（`spawn { … }`）。目标必须是线程安全的：复用既有效果行 `effects … Thread=0`
+  （默认 `Thread=1` 保守），传递地检查，深度上限与 `par` 的 worker 一致。
+  v1 只接受顶层函数名，函数值、方法、闭包都不行。
 - **`task<T>`** 只在同一个 nursery 里可命名；出块以后不可持有、不可复制。detach 没有对应
   语法：想不等待，就把生命周期放进更大的 nursery。
 - **`chan<T>` 是唯一可跨任务共享的类型**：句柄可复制、内部同步、跨线程安全。
   元素类型 `T` 必须是"可搬进消息的拥有类型"：标量、`block<T>`、由它们组成的 `struct`、
   `chan` 句柄；`slice`/`ref`/`mut ref`/协程句柄不行。
+
+## 方法表
+
+`task` 与 `chan` 的成员由编译器合成。它们和 `domain`、`coroutine` 一样是"语言级类型"：
+形状声明在 `stdlib/prelude.extc`，方法不需要用户代码，也不占标准库的函数名。
+
+| 接收者 | 方法 | 签名 | 说明 |
+|---|---|---|---|
+| `task<T>` | `join` | `fn join(self: ref task<T>) -> T` | 等任务结束并取回返回值；可重复调用，返回同一个结果 |
+| `chan<T>` | `withCap` | `fn withCap(capacity: i64) -> chan<T>` | 关联函数，写法 `chan<i64>::withCap(16)`；容量必须 > 0（有界） |
+| `chan<T>` | `send` | `fn send(self: mut ref chan<T>, v: T) -> bool` | 容量满时阻塞；返回 `false` 表示通道已关闭 |
+| `chan<T>` | `recv` | `fn recv(self: mut ref chan<T>) -> option<T>` | 阻塞；`none` 表示已关闭且读空 |
+| `chan<T>` | `tryRecv` | `fn tryRecv(self: mut ref chan<T>) -> option<T>` | 不阻塞；`none` 表示暂时没有或已关闭 |
+| `chan<T>` | `close` | `fn close(self: mut ref chan<T>)` | 不再发送；接收方把剩余元素读完才得到 `none` |
+| `chan<T>` | `fd` | `fn fd(self: ref chan<T>) -> i64` | 通道的 eventfd，可直接进 `coro::loop` |
+
+`send`/`recv`/`tryRecv`/`close` 带 `mut ref`，所以接收者所在的绑定必须是 `var`；
+`join` 与 `fd` 只读，`let` 绑定即可。`stdlib/std/sync.extc` 还会提供 `fn chan<T>(capacity: i64)`
+作为 `withCap` 的包装（随 M4 的通道运行期一起进标准库），让 `let c: chan<i64> = sync::chan(16)`
+这种写法不必重复类型实参。
 
 ## 三条搬运规则
 
@@ -98,9 +121,9 @@ arena 链上**（O(1)），由父作用域到期统一归还。子任务分配�
 ```extc
 fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 {
     var lp: mut loop = scheduler::make()
-    lp.watch(tcp::fd(listenFd), sync::chanFd(jobs))
+    lp.watch(tcp::fd(listenFd), jobs.fd())
     for {
-        if let some(c) = sync::tryRecv(jobs) {
+        if let some(c) = jobs.tryRecv() {
             lp.add(tcp::fd(c), c.handle())
         }
         lp.step()
@@ -116,6 +139,7 @@ fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 {
 
 | # | 规则 | 拒绝时的文案 |
 |---|---|---|
+| R0 | `spawn` 只能出现在 `nursery` 块里 | ``spawn` is only legal inside a `nursery { ... }` block` |
 | R1 | `spawn` 目标必须线程安全（`Thread=0`，传递） | `spawn target has thread effects` |
 | R2 | `mut ref`/`mut slice` 不能跨任务 | `cannot lend a mutable view to a task` |
 | R3 | 只读外借在 nursery 内冻结（父不能写/增长/搬走） | `cannot write through a view lent to a nursery` |
@@ -163,11 +187,27 @@ let e: ref Entry = snap.at(k)      // 借用期 ≤ snap
 - `partitioned<hashMap<K,V>>` 是配套的分片容器：N 份 + `part(k)` 路由，**它本身不线程安全**，
   语义是"按 key 分片的编译期所有权"；debug 模式下带"每片记录最后访问线程"的断言。
 
+## 落地进度
+
+| 里程碑 | 内容 | 状态 |
+|---|---|---|
+| M1 | 语法（`nursery`、`spawn` 表达式）、7 个合成方法的解析、R0/R1/R2/R4/R6/R7/R8 的检查器、3 正例 + 8 反例 | 完成 |
+| M2 | 运行时地基：每任务一条 `pthread`、任务 arena、`join` 的 arena 挂链、trap 传播 | 待做 |
+| M3 | 只读外借的冻结与计数、每任务一个 `coro::loop` | 待做 |
+| M4 | `chan<T>` 的消息 arena 与 eventfd | 待做 |
+| M5 | `spawn { … }` 块形态、嵌套 nursery、trap 后的保守取消点 | 待做 |
+| M6 | 并发门禁：`tests/threads` 进提交档、ThreadSanitizer 进夜间档 | 待做 |
+| M7–M8 | `shared::Cell<T>`、分片容器 | 待做 |
+
+M1 之后 `nursery` 与 `spawn` 可以被类型检查、但还不能被编译：`extc` 在发射阶段
+报 `nursery blocks are checked but not yet generated: the thread runtime lands in M2`，
+而不是静默生成错误代码。这条"能检查、不能发射时诚实报错"的约定在 M2 换成真的发射。
+
 ## 判据（先红后绿）
 
 编译期：
 
-1. R1–R8 每条一个负例，必须编译失败且文案固定；
+1. R0–R8 每条一个负例，必须编译失败且文案固定；
 2. 借用期检查：借出的视图在 nursery 内被写 / 被 drop / 被再次借出为 `mut`，必须失败；
 3. 正例：`spawn` + 只读外借 + 通道三件组合能编过；
 4. 生成代码里除了运行期的线程原语，不出现别的调度机制。
