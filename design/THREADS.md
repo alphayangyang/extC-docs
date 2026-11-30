@@ -1,6 +1,6 @@
 # 线程与通道（设计稿）
 
-> 状态：**设计稿 v1** —— 检查器与运行时地基（M2）已按本页落地；只读外借、通道运行期、块形态与快照发布尚未落地。本页是实现的判据来源。最后核对 2026-12-01。
+> 状态：**设计稿 v1** —— 检查器、运行时地基（M2）与只读外借（M3）已按本页落地；通道运行期、块形态与快照发布尚未落地。本页是实现的判据来源。最后核对 2026-12-01。
 
 本页讲**任务并行**：多条独立的控制流，各自可以阻塞、可以有自己的事件循环。
 它与 [PARALLEL.md](PARALLEL.md) 的数据并行互不替代：`par` 切一片数据、一个纯函数；
@@ -92,9 +92,10 @@ fn serve(cfg: slice<Config>, srv: tcp::Listener) -> i64 {
 
 ### 1. 只读外借（父 → 子）
 
-`spawn` 的实参可以是只读视图。编译期把它记成"借给这个 nursery 的块"，块在借用期内**冻结**：
-父线程不能增长、搬走或写它，子任务只能读。归一化到"整块一次计数"，不是逐对象引用计数 ——
-计数只发生在线程边界（spawn 与任务退出），没有逐访问的原子操作。
+`spawn` 的实参可以是只读视图（形参是只读视图或只读 `ref`）。编译器把**实参的根绑定**记成
+"借给这个 nursery 的块"，块在借用期内**冻结**：父线程不能增长、搬走、写或 `drop` 它，子任务
+只能读。冻结是一行编译期状态，挂在绑定上，不产生运行期计数；嵌套 nursery 用栈恢复，内层结束
+不会解冻外层。借出的块活到父帧退出，所以"父在借用期内提前释放"就是编译错误，不是运行期概率。
 
 冻结的代价是明确的：**借出期间父线程不能改这块数据**。要改，就等这一轮 nursery 结束；
 需要"边改边读"，那是 v2 快照发布的事。
@@ -142,7 +143,7 @@ fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 {
 | R0 | `spawn` 只能出现在 `nursery` 块里 | ``spawn` is only legal inside a `nursery { ... }` block` |
 | R1 | `spawn` 目标必须线程安全（`Thread=0`，传递） | `spawn target has thread effects` |
 | R2 | `mut ref`/`mut slice` 不能跨任务 | `cannot lend a mutable view to a task` |
-| R3 | 只读外借在 nursery 内冻结（父不能写/增长/搬走） | `cannot write through a view lent to a nursery` |
+| R3 | 只读外借在 nursery 内冻结（父不能写/增长/搬走/`drop`） | cannot write through \<name\>: it is lent to a nursery |
 | R4 | 线程之间不共享模块级 `var` | `module-level variable is shared across threads` |
 | R5 | `send` 是移动，源随后不可用 | `use of moved value` |
 | R6 | `task` 句柄不可离开它的 nursery | `task handle escapes its nursery` |
@@ -162,7 +163,8 @@ trap 过，进程退出码非零。**第一版不做中途取消**：trap 之后
 | 任务 | `pthread` 一条，栈 512 KB，自带 `extc_arena`；`join` 把子 arena 的块链尾接到父的 home arena（O(块数)，不逐块复制），父帧退出时统一释放 |
 | 通道 | 进程堆上的对象：互斥量 + 两个条件变量 + 环形下标 + eventfd；元素槽是 `(arena*, root)` |
 | 消息 | 独立短命 arena；`send` 构造、`recv` 采用，作用域到期整块归还 |
-| 计数 | 只在线程边界：借出块的 `users` 在 spawn 加、任务退出减；归零才释放 |
+| 外借 | 编译期：实参的根绑定带一个"借给这个 nursery"的行号，写/增长/搬走/`drop` 都查它；没有运行期计数 |
+| 线程本地状态 | 地方表、`dyn` 槽表、协程帧表与任务表都按线程各一份（`_Thread_local`）；任务退出时经弱符号钩子归还自己那份，`main` 线程的表随进程结束 |
 
 回收的形状继承既有规则：**谁 arena 谁回收**。子任务的 arena 跟着子任务走（或搬回父作用域），
 父借出的块按整块计数活着 —— 收集器不需要跨线程同步，也没有"全局根表"。
@@ -194,7 +196,7 @@ let e: ref Entry = snap.at(k)      // 借用期 ≤ snap
 |---|---|---|
 | M1 | 语法（`nursery`、`spawn` 表达式）、7 个合成方法的解析、R0/R1/R2/R4/R6/R7/R8 的检查器、3 正例 + 8 反例 | 完成 |
 | M2 | 运行时地基：每任务一条 `pthread`（栈 512 KB、上限 256）、任务 arena、`join` 时块链并入父 home arena、trap 经 `extc_die` 钩子 `longjmp` 捕获、4 条真跑判据 | 完成 |
-| M3 | 只读外借的冻结与计数、每任务一个 `coro::loop` | 待做 |
+| M3 | 只读外借的冻结（记在实参的根绑定上、嵌套用栈恢复）、每任务一个 `coro::loop`（地方表/`dyn` 槽表/协程表按线程分开，任务退出时经弱钩子归还） | 完成 |
 | M4 | `chan<T>` 的消息 arena 与 eventfd | 待做 |
 | M5 | `spawn { … }` 块形态、嵌套 nursery、trap 后的保守取消点 | 待做 |
 | M6 | 并发门禁：`tests/threads` 进提交档、ThreadSanitizer 进夜间档 | 待做 |
@@ -205,6 +207,14 @@ M1 期间 `nursery` 与 `spawn` 只被检查、不被发射；M2 已把发射接
 `extc_thr_join`。仍然只能检查、不能发射的是通道方法（M4）：`extc` 在发射阶段报
 `chan methods are checked but not yet generated: the channel runtime lands in M4`，而不是静默
 生成错误代码。
+
+M3 没有新增发射：冻结是编译期的事，`nursery` 结束时也不发任何计数调用。它在检查器里做了两件
+事：一是把"借给这个 nursery"记在实参的根绑定上（`spawn` 按**形参**判断是否只读，因此把
+`mut slice` 整体传给只读形参是合法的，借出期内它被冻结），二是把进程级的并发运行期状态改成
+线程本地——地方表、`dyn` 槽表、协程帧表与任务表都按线程各一份，于是任务里可以建协程、驱动
+`coro::loop`，父线程的表不会被另一个线程碰到。任务线程退出时用弱符号钩子（`extc_place_threadFree`
+等）归还自己那份，钩子缺失就表示该运行时没有被发射；就地执行的任务（线程起不来）不归还，
+因为它借的是调用者的表。
 
 ## 判据（先红后绿）
 

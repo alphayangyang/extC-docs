@@ -142,10 +142,11 @@
   · 先做的判据：R0–R8 九条负例、借用期安全、trap 传播、10,000 次 spawn/join 无泄漏、
     TSan 零报告、spawn+join < 100 µs、4 线程消息吞吐 > 1 M/s；
   · 不做：锁、原子、内存序、并行哈希表、工作窃取、任务池化、设备后端。
-  · 进度：M1（语法 + 检查器 + `tests/threads` 的 3 正例 / 11 反例）与 M2（运行时地基：
-    每任务一条 pthread、任务 arena 在 join 时并入父 home arena、trap 经 `extc_die` 钩子捕获、
-    4 条真跑判据）完成；`nursery`/`spawn`/`join` 已能编译并真跑，通道方法仍是诚实报错。
-    接着做只读外借（M3）、通道运行期（M4）、块形态 `spawn`（M5）、TSan 门禁（M6）、快照发布（M7–M8）。
+  · 进度：M1（语法 + 检查器）、M2（运行时地基：每任务一条 pthread、任务 arena 在 join 时并入
+    父 home arena、trap 经 `extc_die` 钩子捕获）与 M3（只读外借冻结记在实参的根绑定上、嵌套用栈
+    恢复；地方表 / `dyn` 槽表 / 协程表按线程分开，任务里可以有自己的 `coro::loop`）完成；
+    `nursery`/`spawn`/`join` 已能编译并真跑，通道方法仍是诚实报错。`tests/threads` 21 项全绿。
+    接着做通道运行期（M4）、块形态 `spawn`（M5）、TSan 门禁（M6）、快照发布（M7–M8）。
     里程碑表在该页「落地进度」。
   已有的「切块算 + 归约」不动（`par i in 0..n`、二维折叠、仿射证明、`seq` 的
   `sum`/`count`/`max`/`min`，见 [`PARALLEL.md`](../design/PARALLEL.md)）。
