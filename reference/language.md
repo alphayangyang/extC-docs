@@ -1942,6 +1942,58 @@ error: `scale` expects at most 3 argument(s), got 4
 实现上没有动调用约定：省略的实参在**检查器**里被补成一棵克隆的常量表达式，代码生成照旧把
 所有实参传满，所以生成的 C 与"用户自己写全"完全一样。
 
+### 11.10 任务并行：`nursery`、`spawn`、通道
+
+`nursery { … }` 起任务并界定它们的生命周期：块里 `spawn` 的每个任务都在块结束前按启动顺序
+join，任务句柄不出这个块。
+
+```extc
+// 结果：sum = 30
+use std::io
+
+fn produce(out: mut ref chan<i64>, n: i64) effects Thread=0 {
+    var i: i64 = 0
+    while i < n { out.send(i * i)  i = i + 1 }
+}
+
+fn main() -> i32 {
+    var c: chan<i64> = chan<i64>::withCap(64)
+    var sum: i64 = 0
+    nursery {
+        let t = spawn produce(c, 5)
+        var got: i64 = 0
+        while got < 5 {
+            match c.recv() { some(v) => { sum = sum + v  got = got + 1 } none => trap("closed") }
+        }
+        c.close()
+        t.join()
+    }
+    io::println(f"sum = {sum}")
+    return 0
+}
+```
+
+语法与语义：
+
+- `spawn expr` 是表达式，类型 `task<T>`；`t.join()` 等它结束并取回结果。`spawn { … }` 是块
+  形态：块收成一个私有函数，外层局部按值成为它的参数（写进去只改副本），类型 `task<unit>`，
+  块里不能用模块级绑定、不能出现 lambda。
+- 任务句柄**只活在一个 nursery 里**：出现在形参、返回类型、字段或块外变量上报
+  `task handle escapes its nursery`。没有显式 join 的任务在 nursery 结束时按启动顺序 join。
+- 被 `spawn` 的函数必须是顶层函数，并签上 `effects Thread=0`；函数体还要过一遍线程安全走查
+  （每个被调者都解析得到、只碰自己的形参与局部，模块级 `const` 例外）。
+- 只读外借：把 `mut` 视图或 `mut ref` 传给别的任务，它就被冻结到 nursery 结束，期间写穿它
+  报 `cannot … through …: it is lent to a nursery`。
+- 通道：`chan<T>::withCap(n)`（容量 0 表示无界）、`send`、`recv`、`tryRecv`、`close`、
+  `fd`。`recv` 返回 `?T`：关闭前排队的东西照样取完，之后再取是 `none`；关闭后的 `send`
+  返回 `false`。元素必须拥有自己指的东西（R7）：拥有存储的元素按移动过去，`@value` 的元素
+  克隆一份。`fd()` 可读当且仅当队列非空，可以直接交给 `std::sys::coroutine` 的 `loop` 等 epoll。
+- 跨任务共享只读：`shared<T>` 由单写者 `publish` 整份值、读者 `snapshot()` 拿只读句柄、
+  用完 `release()`，元素必须是纯数据（带 `@drop` 的在类型层被拒）；写多的键空间用
+  `partitionedMap<K, V>` 切片，`takeShard`/`putShard` 一次把一片交给一个任务。
+- trap：子任务里 trap 会传播到 nursery，其余任务照常跑完再汇合（不取消）。
+- 不提供的：锁、原子、内存序、任务池。规则全文与判据在文档项目的 `design/THREADS.md`。
+
 ---
 
 ## 12. 结果：现在写不出来的写法
