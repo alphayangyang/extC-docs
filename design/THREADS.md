@@ -1,6 +1,6 @@
 # 线程与通道（设计稿）
 
-> 状态：**设计稿 v1** —— 检查器已按本页落地，运行时与代码生成尚未落地；本页是实现的判据来源。最后核对 2026-12-01。
+> 状态：**设计稿 v1** —— 检查器与运行时地基（M2）已按本页落地；只读外借、通道运行期、块形态与快照发布尚未落地。本页是实现的判据来源。最后核对 2026-12-01。
 
 本页讲**任务并行**：多条独立的控制流，各自可以阻塞、可以有自己的事件循环。
 它与 [PARALLEL.md](PARALLEL.md) 的数据并行互不替代：`par` 切一片数据、一个纯函数；
@@ -150,15 +150,16 @@ fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 {
 | R8 | 协程句柄、`ref`、`loop` 不可跨任务 | `this type cannot cross a thread` |
 | R9 | 任务数有上限（默认 256），超了运行期 trap | `too many live tasks (limit 256)` |
 
-trap 语义：子任务 trap ⇒ 记下第一个 trap，nursery 出口按 spawn 顺序 join，把第一个 trap
-的原始信息重放到父任务，进程退出码非零。**第一版不做中途取消**：trap 之后其余任务各自跑完；
+trap 语义：子任务 trap ⇒ 该线程先把原始信息打到 stderr（`extc_die` 上挂的任务钩子
+`longjmp` 回线程入口，不结束进程），nursery 出口按 spawn 顺序 join 完所有任务，只要有任务
+trap 过，进程退出码非零。**第一版不做中途取消**：trap 之后其余任务各自跑完；
 取消点（通道操作、事件循环一步、显式检查）留给后续版本。
 
 ## 运行时
 
 | 对象 | 形状 |
 |---|---|
-| 任务 | `pthread` 一条，栈 512 KB，自带 `extc_arena`；`join` 时 arena 挂到父链 |
+| 任务 | `pthread` 一条，栈 512 KB，自带 `extc_arena`；`join` 把子 arena 的块链尾接到父的 home arena（O(块数)，不逐块复制），父帧退出时统一释放 |
 | 通道 | 进程堆上的对象：互斥量 + 两个条件变量 + 环形下标 + eventfd；元素槽是 `(arena*, root)` |
 | 消息 | 独立短命 arena；`send` 构造、`recv` 采用，作用域到期整块归还 |
 | 计数 | 只在线程边界：借出块的 `users` 在 spawn 加、任务退出减；归零才释放 |
@@ -192,16 +193,18 @@ let e: ref Entry = snap.at(k)      // 借用期 ≤ snap
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
 | M1 | 语法（`nursery`、`spawn` 表达式）、7 个合成方法的解析、R0/R1/R2/R4/R6/R7/R8 的检查器、3 正例 + 8 反例 | 完成 |
-| M2 | 运行时地基：每任务一条 `pthread`、任务 arena、`join` 的 arena 挂链、trap 传播 | 待做 |
+| M2 | 运行时地基：每任务一条 `pthread`（栈 512 KB、上限 256）、任务 arena、`join` 时块链并入父 home arena、trap 经 `extc_die` 钩子 `longjmp` 捕获、4 条真跑判据 | 完成 |
 | M3 | 只读外借的冻结与计数、每任务一个 `coro::loop` | 待做 |
 | M4 | `chan<T>` 的消息 arena 与 eventfd | 待做 |
 | M5 | `spawn { … }` 块形态、嵌套 nursery、trap 后的保守取消点 | 待做 |
 | M6 | 并发门禁：`tests/threads` 进提交档、ThreadSanitizer 进夜间档 | 待做 |
 | M7–M8 | `shared::Cell<T>`、分片容器 | 待做 |
 
-M1 之后 `nursery` 与 `spawn` 可以被类型检查、但还不能被编译：`extc` 在发射阶段
-报 `nursery blocks are checked but not yet generated: the thread runtime lands in M2`，
-而不是静默生成错误代码。这条"能检查、不能发射时诚实报错"的约定在 M2 换成真的发射。
+M1 期间 `nursery` 与 `spawn` 只被检查、不被发射；M2 已把发射接上：`nursery` 发成
+`extc_nursery_open/add/close`，`spawn` 发成站点上一个参数结构体加一条 `pthread`，`join` 发成
+`extc_thr_join`。仍然只能检查、不能发射的是通道方法（M4）：`extc` 在发射阶段报
+`chan methods are checked but not yet generated: the channel runtime lands in M4`，而不是静默
+生成错误代码。
 
 ## 判据（先红后绿）
 
