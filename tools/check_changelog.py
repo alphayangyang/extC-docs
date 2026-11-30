@@ -7,17 +7,23 @@
     python3 tools/check_changelog.py --root DIR --index FILE
 
 分工：正文按月份分页在 devlog/changelog/YYYY-MM.md；每条 ## YYYY-MM-DD · 标题（日期后可带
-（...）修饰）必须落在其月份所属的那一页。devlog/changelog/README.md 是索引页：只有月份表
+（...）修饰）必须落在其月份所属的那一页，日期必须是真实存在的日历日、不得晚于本仓最后一次
+提交的日期。页内按写入顺序（新条目在本页顶部），日期不要求严格倒序 —— 条目常是隔一两天
+才补写的。devlog/changelog/README.md 是索引页：只有月份表
 与写法，不存正文。表由 --write 生成，--gate 对着月份页核对条目数与日期范围。
 
-日期字段存在历史笔误（例如 11-32、11-85、12-xx 这类不存在的日期）：本脚本只校验"月份"
-与页码一致，不校验日是否真实存在；范围按字符串比较，阅读时按内容顺序理解。
+历史：2026-11-30 之前 2026-11 页的日期是递增计数器（11-01…11-85），2026-12 页（12-01…12-18）
+实际是 11 月的工作。那次按 commit 内容匹配重定日期，把 2026-11 页里被错降成 ### 的 38 条提升回
+##（199 → 257 条），删掉空的 2026-12 页；2026-09 / 2026-10 各修正 1 条。本脚本从那时起校验
+日期是否真实、是否晚于最后一次提交。
 """
 
 import argparse
+import calendar
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -31,7 +37,22 @@ BEGIN = "<!-- 月份表：" + BT + "python3 tools/check_changelog.py --write" + 
 END = "<!-- /月份表 -->"
 
 
-def scan(path):
+def latest_commit():
+    """本仓（文档项目）最后一次提交的日期；拿不到就返回 None（跳过未来日期校验）。"""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(ROOT), "log", "-1", "--format=%ad", "--date=short"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    text = out.stdout.strip()
+    if out.returncode == 0 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return text
+    return None
+
+
+def scan(path, last):
     bad, dates = [], []
     for i, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
         if not HEAD.match(line):
@@ -43,11 +64,22 @@ def scan(path):
         ym = f"{m.group(1)}-{m.group(2)}"
         if ym != path.stem:
             bad.append(f"{path.name}:{i}: 条目的月份是 {ym}，却放在 {path.name}")
-        dates.append(f"{m.group(1)}-{m.group(2)}-{m.group(3)}")
+        date = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        try:
+            days = calendar.monthrange(int(m.group(1)), int(m.group(2)))[1]
+        except (ValueError, calendar.IllegalMonthError):
+            bad.append(f"{path.name}:{i}: 日历上没有这个月：{ym}")
+            continue
+        if not 1 <= int(m.group(3)) <= days:
+            bad.append(f"{path.name}:{i}: 日历上没有这一天：{date}")
+        elif last and date > last:
+            bad.append(f"{path.name}:{i}: 日期晚于本仓最后一次提交（{last}）：{date}")
+        dates.append(date)
     return len(dates), dates, bad
 
 
 def survey(directory):
+    last = latest_commit()
     pages, rows, bad = {}, [], []
     for path in sorted(directory.glob("*.md"), reverse=True):
         if path.name == "README.md":
@@ -55,14 +87,14 @@ def survey(directory):
         if not NAME.match(path.name):
             bad.append(f"{path.name}: 文件名必须是 YYYY-MM.md")
             continue
-        n, dates, errs = scan(path)
+        n, dates, errs = scan(path, last)
         bad += errs
         if not n:
             bad.append(f"{path.name}: 一条 ## 日期 · 标题 都没有")
             continue
         pages[path.stem] = (n, dates)
         rows.append(f"| [{path.stem}]({path.name}) | {n} | {min(dates)} → {max(dates)} |")
-    return pages, rows, bad
+    return pages, rows, bad, last
 
 
 def dup_headings(directory):
@@ -93,7 +125,7 @@ def main():
         print(f"FAIL 索引页不存在 {index}", file=sys.stderr)
         return 1
 
-    pages, rows, bad = survey(directory)
+    pages, rows, bad, last = survey(directory)
     if not pages:
         print("FAIL devlog/changelog/ 下没有任何月份页", file=sys.stderr)
         return 1
@@ -129,7 +161,7 @@ def main():
             print(f"  · {b}", file=sys.stderr)
         return 1
     detail = " · ".join(f"{ym}: {n}" for ym, (n, _) in sorted(pages.items(), reverse=True))
-    print(f"ok  历史分页：{len(pages)} 页 / {total} 条，月份表一致（{detail}）")
+    print(f"ok  历史分页：{len(pages)} 页 / {total} 条，日期真实，月份表一致（{detail}；最后一次提交 {last or '未知'}）")
     return 0
 
 
