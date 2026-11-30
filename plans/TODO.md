@@ -155,8 +155,11 @@
     元素守 R7；7 条用例，套件 41 项、TSan 18 例）与 M8（分片容器 `partitionedMap<K, V>`：8 片
     定长数组 + `partOf` 路由 + `takeShard`/`putShard` 搬家，在外借的片不在容器里；`@owning`
     让自包含值可以跨线程，通道 `send` 对拥有元素是移动、对 `@value` 元素是克隆；8 个 handler
-    分工的并发用例把「通道 + 多 handler + 快照发布」补齐；套件 45 项、TSan 21 例）完成，
-    接着是 M9 收尾（文档、示例与 changelog 的总检查）。
+    分工的并发用例把「通道 + 多 handler + 快照发布」补齐；套件 45 项、TSan 21 例）完成。
+    判据里的两条性能下限与泄漏/确定性由 `bench/threads` 守着（不绑核跑会飘，所以不进提交档）：
+    本机 1 个空任务的往返约 14 µs、4 个生产者各 25 万条的通道约 220 ms（4.6 M/s），两处都留着
+    4 倍以上的余量；10,000 次 spawn/join 与 1,000,000 条消息之后 LSan 干净（峰值 RSS 约 5.9 MB）、
+    20 次 stdout 逐字节相同。接着是 M9 收尾（文档、示例与 changelog 的总检查）。
     里程碑表在该页「落地进度」。
   已有的「切块算 + 归约」不动（`par i in 0..n`、二维折叠、仿射证明、`seq` 的
   `sum`/`count`/`max`/`min`，见 [`PARALLEL.md`](../design/PARALLEL.md)）。

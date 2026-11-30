@@ -352,7 +352,11 @@ M8 没有新增运行期对象：`partitionedMap` 是纯 stdlib（一份 `[8]has
 9. 并发正确性：ThreadSanitizer 下跑通道 + 8 个 handler + 快照发布，零报告。由 `gate-tsan` 守着
    21 个可运行的线程用例（收发、背压、块形态、嵌套、trap、协程、快照发布与双读者压力、容器
    过通道的搬运、8 个 handler 各领一片的分片形状）；
-10. 性能下限：spawn+join < 100 µs；4 线程 1M 条 i64 消息吞吐 > 1 M/s（口径写进基准报告）。
+10. 性能下限：spawn+join < 100 µs；4 线程 1M 条 i64 消息吞吐 > 1 M/s。由 `bench/threads`
+    守着（`bash bench/threads/run.sh`，口径与机器写在同一目录的 SPEC.md / RESULTS.md）：本机
+    1 个空任务的往返约 14 µs、4 个生产者各发 25 万条的通道约 220 ms（4.6 M/s），两条下限
+    都留着 4 倍以上的余量；同一份卡具还验了 10,000 次 spawn/join 与 1,000,000 条消息之后
+    LSan 干净（峰值 RSS 约 5.9 MB）与 20 次 stdout 逐字节相同。
 
 ## 与既有机制的关系
 
