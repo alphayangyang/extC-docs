@@ -34,9 +34,11 @@
   真实业务形状（会话表、路由表、日志缓冲）的现状与复现见 [`bench/app/STALL.md`](../../extC_Compiler/bench/app/STALL.md)。
   本条目**只留行为目标**，不复制那份清单，免得两处各自漂。
 - **真实业务形状上的单位成本**：`bench/app/` 三个场景的现状见
-  [`bench/app/STALL.md`](../../extC_Compiler/bench/app/STALL.md)，成绩单 [`RESULTS.md`](../../extC_Compiler/bench/app/RESULTS.md)（2026-11-13 用当前构建重出）。
-  这三个形状**不执行任何回收指令**，但 extC 在路由表上慢于 Go（3.60×）、在日志缓冲上慢于 C++ 与 Go（1.7–2.3×）
-  ⇒ 差距在分配、容器与代码生成层。要做的：定位这两个差距，并判断其中有没有回归。
+  [`bench/app/STALL.md`](../../extC_Compiler/bench/app/STALL.md)，成绩单 [`RESULTS.md`](../../extC_Compiler/bench/app/RESULTS.md)（2026-11-28 重出）。
+  这三个形状**不执行任何回收指令**，但 extC 在路由表上慢于 Go（200k / 1M / 2M 三档 1.76× / 1.90× / 2.19×；
+  对 C++ 反而快 0.90× / 0.41× / 0.34×）、在日志缓冲上慢于 C++（1.56× / 1.73× / 1.80×）与 Go（1.45× / 1.65× / 1.71×）、
+  会话表慢于 C++（1.66× / 1.73× / 4.49×）
+  ⇒ 差距在分配、容器与代码生成层。要做的：定位这三个差距，并判断其中有没有回归。
 
 ## 语言设计：还没定
 
@@ -90,7 +92,7 @@
 
 出处：[`bench/gc/v2/SPEC.md`](../../extC_Compiler/bench/gc/v2/SPEC.md)（形状规格与判据）、
 [`bench/gc/v2/REPORT.md`](../../extC_Compiler/bench/gc/v2/REPORT.md)、停顿分布 [`bench/gc/v2/PAUSE.md`](../../extC_Compiler/bench/gc/v2/PAUSE.md)，
-原始数据 `bench/gc/v2/matrix.tsv` 与 `bench/gc/v2/pause_v2.tsv`；数字与结论只在 [`CHANGELOG.md`](../devlog/changelog/README.md)。
+原始数据 `bench/gc/v2/matrix.tsv` 与 `bench/gc/v2/pause_v2.tsv`；数字与结论只在开发历史 [`README.md`](../devlog/changelog/README.md)。
 本节只留待查项。
 
 - **停顿分布有三格还没有统计意义**：四语言 × 四形状的直方与分位已在 `bench/gc/v2/PAUSE.md`

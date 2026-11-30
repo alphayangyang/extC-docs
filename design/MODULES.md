@@ -3,7 +3,7 @@
 > 状态：**当前口径** —— 这篇写的是现在的事实，改语义先改它。最后核对 2026-11-23。
 
 这页写**现在的模块规则**：一句话能做什么、边界在哪、错了会看到什么。用法示例见
-[`modules-cabi.md`](../reference/modules-cabi.md)，历史见 [`CHANGELOG.md`](../devlog/changelog/README.md)。
+[`modules-cabi.md`](../reference/modules-cabi.md)，历史见开发历史 [`README.md`](../devlog/changelog/README.md)。
 
 ## 1. 模块的身份：文件负责找，`module` 负责叫什么
 

@@ -84,7 +84,7 @@ while i < n {
 链头那些满块（每块最多被弹一次，均摊 O(1)），弹空才开新块；释放把某块从满变不满时若它不在链上就头插回链头
 （\`avail\` 位防同一块被重复入链）。bump 路径开出来的 slab 不进链（它不置占用位，而且 \`bumpReset\` 会复用
 同一片内存，原先的创建序线性扫描可能误选它）。旧实现是在区域 \`slabs\` 链上**线性走**找同尺寸有空位的块，
-分配数一多就成了二次方（3200 万次分配 / 8000 块 ⇒ 40 s 级，见 [\`CHANGELOG.md\`](../devlog/changelog/README.md)）；
+分配数一多就成了二次方（3200 万次分配 / 8000 块 ⇒ 40 s 级，见开发历史 [\`README.md\`](../devlog/changelog/README.md)）；
 判据是 [\`tools/check_alloc_hot.py\`](../../extC_Compiler/tools/check_alloc_hot.py)（结构）与
 [\`tests/reclaim-perf/gate-slab-scale.sh\`](../../extC_Compiler/tests/reclaim-perf/gate-slab-scale.sh)（N vs 4N 的每分配指令数比）。
 

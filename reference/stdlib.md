@@ -2,7 +2,7 @@
 
 > 状态：**当前口径** · 对应 extC 0.0.1-alpha · 最后核对 2026-11-23
 本文只写**现在有什么 / 怎么用**：每一句都能指到**源码位置**或**一条能跑的判据**。
-待做不在这里（见 [`../TODO.md`](../plans/TODO.md)），历史不在这里（见 [`../CHANGELOG.md`](../devlog/changelog/README.md)）。
+待做不在这里（见 [`../TODO.md`](../plans/TODO.md)），历史不在这里（见开发历史 [`README.md`](../devlog/changelog/README.md)）。
 
 ## 目录（导入路径）
 
