@@ -147,9 +147,10 @@
     恢复；地方表 / `dyn` 槽表 / 协程表按线程分开，任务里可以有自己的 `coro::loop`）、M4（通道
     运行期：互斥量 + 两个条件变量 + 环形队列 + eventfd，消息按值拷贝、接收即归还；六个通道方法
     都能发射）与 M5（`spawn { … }` 块形态：块收成私有顶层函数、捕获按值成为它的参数，因此九条
-    规则原样复用；嵌套 nursery；trap 之后不取消，其余任务跑完再汇总）完成。
-    `nursery`/`spawn`/块形态/`join`/通道都能编译并真跑，`tests/threads` 34 项全绿。
-    接着做 TSan 门禁（M6）、快照发布（M7–M8）。
+    规则原样复用；嵌套 nursery；trap 之后不取消，其余任务跑完再汇总）与 M6（并发门禁：
+    `tests/threads` 34 项进提交档与 CI；`gate-tsan` 把 14 个可运行线程用例放进 ThreadSanitizer
+    构建要求零报告，并自带注入自测）完成。`nursery`/`spawn`/块形态/`join`/通道都能编译并真跑。
+    接着做快照发布（M7–M8）。
     里程碑表在该页「落地进度」。
   已有的「切块算 + 归约」不动（`par i in 0..n`、二维折叠、仿射证明、`seq` 的
   `sum`/`count`/`max`/`min`，见 [`PARALLEL.md`](../design/PARALLEL.md)）。
