@@ -1,6 +1,6 @@
 # 线程与通道（设计稿）
 
-> 状态：**设计稿 v1** —— 检查器、运行时地基（M2）与只读外借（M3）已按本页落地；通道运行期、块形态与快照发布尚未落地。本页是实现的判据来源。最后核对 2026-12-01。
+> 状态：**设计稿 v1** —— 检查器、运行时地基（M2）、只读外借（M3）与通道运行期（M4）已按本页落地；块形态与快照发布尚未落地。本页是实现的判据来源。最后核对 2026-12-01。
 
 本页讲**任务并行**：多条独立的控制流，各自可以阻塞、可以有自己的事件循环。
 它与 [PARALLEL.md](PARALLEL.md) 的数据并行互不替代：`par` 切一片数据、一个纯函数；
@@ -76,12 +76,12 @@ fn serve(cfg: slice<Config>, srv: tcp::Listener) -> i64 {
 | 接收者 | 方法 | 签名 | 说明 |
 |---|---|---|---|
 | `task<T>` | `join` | `fn join(self: ref task<T>) -> T` | 等任务结束并取回返回值；可重复调用，返回同一个结果 |
-| `chan<T>` | `withCap` | `fn withCap(capacity: i64) -> chan<T>` | 关联函数，写法 `chan<i64>::withCap(16)`；容量必须 > 0（有界） |
-| `chan<T>` | `send` | `fn send(self: mut ref chan<T>, v: T) -> bool` | 容量满时阻塞；返回 `false` 表示通道已关闭 |
+| `chan<T>` | `withCap` | `fn withCap(capacity: i64) -> chan<T>` | 关联函数，写法 `chan<i64>::withCap(16)`；容量 > 0 有界、`0` 无界 |
+| `chan<T>` | `send` | `fn send(self: mut ref chan<T>, v: T) -> bool` | 有界且满时阻塞；返回 `false` 表示通道已关闭（此时不阻塞） |
 | `chan<T>` | `recv` | `fn recv(self: mut ref chan<T>) -> option<T>` | 阻塞；`none` 表示已关闭且读空 |
 | `chan<T>` | `tryRecv` | `fn tryRecv(self: mut ref chan<T>) -> option<T>` | 不阻塞；`none` 表示暂时没有或已关闭 |
 | `chan<T>` | `close` | `fn close(self: mut ref chan<T>)` | 不再发送；接收方把剩余元素读完才得到 `none` |
-| `chan<T>` | `fd` | `fn fd(self: ref chan<T>) -> i64` | 通道的 eventfd，可直接进 `coro::loop` |
+| `chan<T>` | `fd` | `fn fd(self: ref chan<T>) -> i64` | 通道的 eventfd，可直接进 `coro::loop`；只给 epoll 看，读它会打乱计数 |
 
 `send`/`recv`/`tryRecv`/`close` 带 `mut ref`，所以接收者所在的绑定必须是 `var`；
 `join` 与 `fd` 只读，`let` 绑定即可。`stdlib/std/sync.extc` 还会提供 `fn chan<T>(capacity: i64)`
@@ -103,12 +103,18 @@ fn serve(cfg: slice<Config>, srv: tcp::Listener) -> i64 {
 ### 2. 移动（任务 → 任务，经通道）
 
 `send(ch, v)` 的 `v` 是**移动**：发送后源失效（与 `drop` 后不可用同一套检查）。
-实现上不拷贝数据：发送时在一个**独立的短命 arena** 里构造消息，把整个 arena 挂到通道上；
-接收方 `recv` 时把该 arena 挂进自己的作用域，作用域到期整块归还。于是"跨线程传一个连接对象"
-的代价是一次指针交接，不是一次深拷贝。
 
-`chan` 的契约：有界（容量 > 0 时发送方阻塞）、先进先出、`close` 之后剩余元素照常可读、
-读空返回 `none`。通道对象本身活在进程堆上，句柄全部归还时释放。
+第一版的元素类型限定为**自包含的值**：标量、无载荷或有载荷的枚举、字段全为自包含值的 `struct`、
+`option`/`result`、定长数组、以及 `chan` 句柄本身；带内部指针的类型（`slice`、`block`、`string`、
+`ref`、`mut ref`、协程句柄、`task`）不能过通道（R7）。因此一条消息就是**按值拷贝的一格**：
+`send` 复制进通道内部的一块存储，`recv` 取走并立即归还那一格，不存在共享生命周期。
+也正因如此，R5（`send` 是移动）在第一版没有可触发的形状：元素没有"内部所有权"可搬，
+源在发送后仍然可用。等元素能带自有存储（消息 arena）时，R5 才会真正生效。
+
+`chan` 的契约：有界（容量 > 0 时发送方在满时阻塞）、先进先出、`close` 之后剩余元素照常可读、
+读空返回 `none`；`withCap(0)` 表示无界（满时内部环形翻倍，内存不设上限，由调用方自己约束）。
+通道句柄是**进程生命周期**的对象：它被复制进任务、可能被任一线程使用，第一版没有句柄计数，
+内存由进程在退出时统一归还（运行期注册表）。`close` 只表示"不再发送"，不释放存储。
 
 ### 3. join 取回（子 → 父）
 
@@ -161,8 +167,8 @@ trap 过，进程退出码非零。**第一版不做中途取消**：trap 之后
 | 对象 | 形状 |
 |---|---|
 | 任务 | `pthread` 一条，栈 512 KB，自带 `extc_arena`；`join` 把子 arena 的块链尾接到父的 home arena（O(块数)，不逐块复制），父帧退出时统一释放 |
-| 通道 | 进程堆上的对象：互斥量 + 两个条件变量 + 环形下标 + eventfd；元素槽是 `(arena*, root)` |
-| 消息 | 独立短命 arena；`send` 构造、`recv` 采用，作用域到期整块归还 |
+| 通道 | 进程堆上的对象：互斥量 + 两个条件变量 + 环形下标 + eventfd；一个槽是消息值的一份拷贝（`malloc`/`free`），`close` 只改标志 |
+| 消息 | 第一版是按值拷贝的一格：`send` 复制、`recv` 取走并立即归还；元素限定为自包含值，所以不需要消息 arena |
 | 外借 | 编译期：实参的根绑定带一个"借给这个 nursery"的行号，写/增长/搬走/`drop` 都查它；没有运行期计数 |
 | 线程本地状态 | 地方表、`dyn` 槽表、协程帧表与任务表都按线程各一份（`_Thread_local`）；任务退出时经弱符号钩子归还自己那份，`main` 线程的表随进程结束 |
 
@@ -197,16 +203,25 @@ let e: ref Entry = snap.at(k)      // 借用期 ≤ snap
 | M1 | 语法（`nursery`、`spawn` 表达式）、7 个合成方法的解析、R0/R1/R2/R4/R6/R7/R8 的检查器、3 正例 + 8 反例 | 完成 |
 | M2 | 运行时地基：每任务一条 `pthread`（栈 512 KB、上限 256）、任务 arena、`join` 时块链并入父 home arena、trap 经 `extc_die` 钩子 `longjmp` 捕获、4 条真跑判据 | 完成 |
 | M3 | 只读外借的冻结（记在实参的根绑定上、嵌套用栈恢复）、每任务一个 `coro::loop`（地方表/`dyn` 槽表/协程表按线程分开，任务退出时经弱钩子归还） | 完成 |
-| M4 | `chan<T>` 的消息 arena 与 eventfd | 待做 |
+| M4 | `chan<T>` 运行期：互斥量 + 两个条件变量 + 环形队列 + eventfd；消息按值拷贝、接收即归还；`withCap`/`send`/`recv`/`tryRecv`/`close`/`fd` 六个方法发射；5 条真跑判据（收发、背压、千条消息、结构体消息、eventfd 可读） | 完成 |
 | M5 | `spawn { … }` 块形态、嵌套 nursery、trap 后的保守取消点 | 待做 |
 | M6 | 并发门禁：`tests/threads` 进提交档、ThreadSanitizer 进夜间档 | 待做 |
 | M7–M8 | `shared::Cell<T>`、分片容器 | 待做 |
 
 M1 期间 `nursery` 与 `spawn` 只被检查、不被发射；M2 已把发射接上：`nursery` 发成
 `extc_nursery_open/add/close`，`spawn` 发成站点上一个参数结构体加一条 `pthread`，`join` 发成
-`extc_thr_join`。仍然只能检查、不能发射的是通道方法（M4）：`extc` 在发射阶段报
-`chan methods are checked but not yet generated: the channel runtime lands in M4`，而不是静默
-生成错误代码。
+`extc_thr_join`。M4 把通道也接上了：`chan<i64>::withCap(n)` 发成 `extc_chan_new`，`send` 发成
+一次按值构造的发送，`recv`/`tryRecv` 先声明一个 `option<T>` 再按返回值改标签，`close`/`fd` 各是
+一行调用。
+
+M4 的两处取舍值得记下来。一是**消息不做 arena**：元素类型被 R7 限成自包含值，
+按值拷贝一格比引入消息 arena、挂链、再归还简单得多，也不会留下"消息 arena 被谁拥有"的问题；
+等元素能带自有存储时再换。二是**不能在持锁时 trap**：任务里的 `extc_die` 走 `longjmp`，
+持锁 trap 会把互斥量永久锁死，所以所有失败路径都先解锁再 `extc_die`。通道的 eventfd 计数
+等于队列长度，`send` 加一、`take` 减一、队列空时清零，于是"fd 可读"精确等价于"队列非空"，
+这正是 level-triggered epoll 要的契约；直接读这个 fd 会打乱计数，程序应该走 `tryRecv`。
+通道句柄的内存由运行期注册表在进程退出时归还（`atexit`），所以泄漏检查看到的是一份干净退场，
+而 `close` 仍然只是"不再发送"。
 
 M3 没有新增发射：冻结是编译期的事，`nursery` 结束时也不发任何计数调用。它在检查器里做了两件
 事：一是把"借给这个 nursery"记在实参的根绑定上（`spawn` 按**形参**判断是否只读，因此把
