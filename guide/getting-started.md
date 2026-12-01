@@ -10,6 +10,7 @@
 | `make` | `make`、C 编译器（构建时的 `CC` 变量默认 `gcc`；`extc` 在 `--run` / `--check-c` 里调用 C 编译器时默认用 `cc`）、`find`、`mkdir` |
 | `./tests/run.sh` · `./check.sh precommit` | 另需 `python3`（并行器与闸门脚本） |
 | `./check.sh`（完整模式） | 基准脚本另用 `g++`、`rustc`、`go` |
+| `tools/platform/run.sh`（平台矩阵） | 另需 `docker`；aarch64 目标另需 qemu binfmt（缺了脚本会打印安装命令并记 skip） |
 
 C 编译器不是只给测试用：`--run` / `--build` / `--check-c` 都调用它，可用环境变量 `$CC` 换成 `clang` 等。
 
@@ -41,6 +42,7 @@ C 编译器不是只给测试用：`--run` / `--build` / `--check-c` 都调用�
 | `./check.sh nobench` | push 前档：precommit 的全部，再加深水项（`lvl-witness`、`tests-assert`、`gate-reclaim-ledger`、`gate-perturb-run`）；不跑基准（≈6 分钟） |
 | `./check.sh ratchet` | 棘轮项：生成物哈希、发射身份、回收 idle 指纹。判据是冻结快照，只在改 codegen 或 plan 标志后跑 |
 | `./check.sh` | nobench 的全部，另加全语料 `--check-c`、正例生成物 ASan+UBSan、生成物快照、全部基准 |
+| `tools/platform/run.sh` | 平台矩阵：在容器里对 ubuntu-22.04/24.04、clang、musl、aarch64 从零构建并跑同一档验收（需 `docker`；默认 `tests` 档） |
 
 通过标准：`./tests/run.sh`、`./check.sh precommit`、`./check.sh nobench`、`./check.sh` 都以末行 `通过 N，失败 0` 报告，并且退出码为 0 当且仅当失败数为 0。
 
