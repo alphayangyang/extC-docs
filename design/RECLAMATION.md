@@ -1291,7 +1291,7 @@ cache-sim 判据变红）。
 | （无标记）`#if EXTC_RC_NOCOUNT` 整段 | 关掉计数时计数入口变空操作 | 没有读者 | 少算（不安全）| 单测**两档都跑**（默认 128 / 计数 171）|
 | （无标记）`ownTab`/`bigTab`/`mstk` 增长 | `realloc` 翻倍；失败即 `oops` | 不静默截断 | 不会静默失效 | `gate-checkc` + ASan 语料 |
 | （无标记）区域注册表上限 `EXTC_RC_REG_MAX = 512` | 满了仍新建区域但**不登记** | 活跃区域数不超过 512 | **仅泄漏**（该区域不会被 `regionDrop` 回收）| **无判据**（需要 >512 个活跃块区域 ≈ 512 MiB slab，成本不成比例）|
-| （无标记）递归深度上限 `EXTC_RC_REC_LIMIT = 100000` | —— | —— | 明确 trap（不静默）| `extc_rec_enter` 主动报错 |
+| （无标记）递归守卫 `EXTC_STACK_MARGIN = 64 KiB` | 可递归函数入口比较一帧地址与「栈底 + 余量」线；`extc_stack_floor_rlimit` 管 `main` 与 `par` worker，`extc_stack_floor_here` 管任务线程（问 pthread 要栈映射底）| 上限是线程栈尺寸而不是层数；TCO 把递归折成循环后没有帧可查 | 明确 trap（不静默）| `tests/traps/recursion_too_deep`、`recursion_fat_frame`、`tests/threads/run_trap_recursion` |
 
 **结论**：唯一"有上限且静默"的是区域注册表那条，方向是泄漏（保守）；其余要么无上限（增长），
 要么前提被判据钉住。

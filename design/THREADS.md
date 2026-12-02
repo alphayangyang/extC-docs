@@ -60,7 +60,9 @@ fn serve(cfg: slice<Config>, srv: tcp::Listener) -> i64 {
   写成 `let t = spawn f(x)` 就能后接 `t.join()`；只写 `spawn f(x)` 作语句就是丢掉句柄，
   出口照样等待（等待是 nursery 的属性，不是 join 的属性）。目标要么是顶层函数名加实参，
   要么是一个块（`spawn { … }`）。目标必须是线程安全的：复用既有效果行 `effects … Thread=0`
-  （默认 `Thread=1` 保守），传递地检查，深度上限与 `par` 的 worker 一致。
+  （默认 `Thread=1` 保守），传递地检查，深度上限与 `par` 的 worker 一致。递归本身不算「链太长」：
+  已经在检查栈上的函数再次进入按环放行（`tests/threads/run_spawn_recursive.extc`）——放行的只是
+  递归，体内照旧不许碰模块级 `var`（`tests/threads/neg_spawn_recursive_global.extc`）。
   v1 只接受顶层函数名，函数值、方法、闭包都不行。
 - **`task<T>`** 只在同一个 nursery 里可命名；出块以后不可持有、不可复制。detach 没有对应
   语法：想不等待，就把生命周期放进更大的 nursery。

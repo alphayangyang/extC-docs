@@ -1393,8 +1393,8 @@ fn main() -> i32 {
 - worker 形状：`fn worker(id: i64, lo: i64, hi: i64, <只读视图>…, out: mut slice<T>) -> i32`。
 - **恰好一个 `mut slice<T>`** 按 `[lo, hi)` 切成互不重叠的一段；只读视图**每个 worker 拿到同一份**（用绝对下标）。
 - 返回**第一个非零**的 worker 返回值（0 = 全成功）；每个 worker 有自己的 arena。
-- worker 体内只许调 `Thread=0` 的东西或同样形状的顶层函数（检查是传递的，深度上限 16）；模块级 `var` 一律拒绝
-  。
+- worker 体内只许调 `Thread=0` 的东西或同样形状的顶层函数（检查是传递的，深度上限 16；递归自身
+  按环放行，所以递归 worker 也能作 `spawn`/`parallel::run` 的目标）；模块级 `var` 一律拒绝。
 
 ```extc
 use std::io
