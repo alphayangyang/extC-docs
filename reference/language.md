@@ -800,19 +800,31 @@ fn main() -> i32 {
 }
 ```
 
-- 必须是**整数字面量**（可带负号）才能当长度：`const K: i64 = 1 + 2` 能当普通值用，
-  但当数组长度报```array length: `K` is a `const`, but not an integer literal```。
+- 长度有三种写法：整数字面量；本文件**已经声明过**的 `const`；由二者组成的**常量表达式**（`+ - * / %`、
+  位运算、移位、显式转换、括号）。导入模块的 `const` 另算，见下面几条。
+- 常量表达式在解析期折叠，语义与运行时**同一套**：按表达式自身宽度求值、没有整型提升（见 3.1）。
+  所以 `const A: u8 = 200` 之后，`[A + 100]i32` 的长度是 44（300 在 u8 上回绕），不是 300。
+- 长度在程序运行前求值：会 trap 的表达式（如 `[1 / 0]i32`）是**编译错误**
+  （`array length would trap: division by zero`），不会留到运行时。全局 `const` 的初值同理
+  （`const Z: i64 = 1 / 0` 报 `initializer would trap: division by zero`）。
+- 长度必须是正数：`[0]i32` 与 `[-5]i32` 分别报 `array length must be positive, got 0` / `got -5`。
 - 必须有初始化式：`const N: i64` 报````const` needs an initializer```（零初始化的不可变全局是 `let`）。
 - 只能在顶层：`const` 写进函数体报````const` is a module-level declaration```；函数里要不可变绑定用 `let`。
 - 改一个 `const` 报```cannot assign to `N`, which is a `const````，不会说成 `let`。
 - 长度也能来自**别的模块**的 `const`，三条路都行：`use board::{N}` 或 `use board::*` 之后写
   `[N]T`；或者 `use board` 之后写限定名 `[board::N]T`（限定名不要求名单里有它，写多段路径也行）。
-  供应方那个 `const` 必须**公开**（`@private` 不导出）、整数类型、初值是整数字面量（可带负号），
+  供应方那个 `const` 必须**公开**（`@private` 不导出）、整数类型、初值是整数常量表达式，
   且值大于 0；否则报
-  ``array length: ``board::F`` is not a ``const`` with an integer literal initializer in the module it is imported from``
+  ``array length: ``board::F`` is not a ``const`` with an integer constant initializer in the module it is imported from``
   或 `array length must be positive, got -2`。
 - 两个导入各自提供同名 `const` 时，裸名 `[N]T` 报
   ``array length: ``N`` is declared by more than one imported module``，写 `[mod::N]T` 消歧。
+- 导入的 `const` 只能作为**整个长度**出现：`[N]T` 或 `[mod::N]T`。写成 `[N * 2]T` 报
+  `array length: arithmetic after a name is not evaluated here` —— 导入的值要到模块加载时才知道，
+  解析期不折叠它；本文件的 `const` 没有这个限制。
+- `const` 的初值可以是字面量的常量表达式，但不能引用**别的 `const`**：`const M: i64 = N * 2` 报
+  `the global M must be initialized with a constant`；初值里能出现的只有字面量、枚举变体、
+  常量结构体/数组字面量与它们的算术。
 
 ### 6.2 表写成数据：全局数组字面量
 

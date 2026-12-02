@@ -44,7 +44,7 @@
 | `u64` 的 `popcount()` / `clz()` / `ctz()` | [stdlib.md](stdlib.md) · `1. prelude：不用 use 就能用` | 实现 | `tests/features/bits.extc` |
 | 静态分发与动态分发，协议实现的规则 | [language.md](language.md) · 5. 协议：`trait` 与 `dyn` | 实现 | `tests/dyn` |
 | let/var/多名字声明、遮蔽、零初始化、全局的常量初始化式 | [language.md](language.md) · `6. 变量与可变性` | 实现 | `examples/shadowing.extc` |
-| 模块级 const，整数常量当数组长度 | [language.md](language.md) · 6.1 顶层 `const`：值先定，也能当数组长度 | 实现 | `tests/constgen/const_global.extc` · `tests/constgen/run.sh` |
+| 模块级 const，整数常量表达式当数组长度（解析期折叠、无整型提升、编译期 trap；导入的 const 只认整个名字） | [language.md](language.md) · 6.1 顶层 `const`：值先定，也能当数组长度 | 实现 | `tests/constgen/const_expr_len.extc` · `tests/constgen/run.sh` |
 | 全局数组字面量把表写成数据（尾部 `...` 补零、生成的 C 是静态初始化器） | [language.md](language.md) · 6.2 表写成数据：全局数组字面量 | 实现 | `tests/tablelit` |
 | 三种引用的形状与借用边界 | [language.md](language.md) · `7. 引用与视图` | 实现 | `examples/refs.extc` |
 | 借用模型：只有「拥有存储的位置」与「指向别人的借用」，五条规则与决策表 | [language.md](language.md) · `借用模型：五条规则与决策表` | 实现 | `tests/features/borrow` |
