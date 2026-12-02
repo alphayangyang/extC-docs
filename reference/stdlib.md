@@ -1008,7 +1008,7 @@ fn main() -> i32 {
 
 | 名字 | 签名 |
 |---|---|
-| `ioctl` / `TIOCGWINSZ` / `FIONBIO` | 屏幕尺寸与非阻塞开关的原语；`struct winsize` 的布局留在 C 侧，extC 只看见字节 |
+| `extc_os_ioctl` / `TIOCGWINSZ` / `FIONBIO` | 屏幕尺寸与非阻塞开关的原语；`struct winsize` 的布局留在 C 侧，extC 只看见字节。真正的 `ioctl` 调用在运行期 `os.c` 垫片里（glibc 在 `<sys/ioctl.h>` 里把它声明成变参，而 `std::loop` 的运行期文本带 `<sys/epoll.h>`，定长原型会在同时用两个模块的程序里冲突） |
 
 原语层只到这里：**没有** color / 光标 / 清屏 / 按键解码。把它们包成对象的是下一节 `std::tui`。
 
@@ -1446,8 +1446,9 @@ fn main() -> i32 {
 
 三条容易踩的：
 
-* **`execv` 不查 `PATH`**：`cmd` 必须是路径（`"/bin/echo"`）。`cmd` 与每个 `args` 元素都必须 NUL 结尾 ——
-  字符串字面量与 `main(args)` 里的实参都天然满足。
+* **`execv` 不查 `PATH`**：`cmd` 必须是路径（`"/bin/echo"`）。`cmd` 与每个 `args` 元素就是
+  普通 `slice<u8>`：`spawn` 把它们拷进一块自己的缓冲、逐段补 0（`execv` 要 NUL 结尾是它的实现细节），
+  所以字面量、`main(args)`、`env::getenv` 的值、运行时拼的 `string` 都能直接传。
 * **收尸前先关 stdin**。`cat`、`sed`、一个 REPL 会一直等 stdin 的 EOF；父进程手里那条写端不关，
   `wait()` 就等到永远。`closeInput()` 就是这一句「我说完了」。
 * **SIGPIPE 由库管**：父进程忽略它（子进程退出后写管道是 `-1`，不是父进程死掉），子进程在 `execv`
