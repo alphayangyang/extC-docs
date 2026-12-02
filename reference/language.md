@@ -2068,7 +2068,8 @@ fn main() -> i32 {
 | `unit` | 只能作伴生结果，不能是结果类型本身 |
 
 `ref` / `view` / `string` / `buf`、`task<T>` / `chan<T>` / `cell<T>` / `snap<T>` 句柄、带载荷 enum、
-函数类型都拒绝：它们要么是引用，要么带着运行期状态，越不过构建期边界。
+函数类型都拒绝：它们要么是引用，要么带着运行期状态，越不过构建期边界。非有限浮点靠类型看不出来，
+所以在求值后按叶子检查，报 `comptime result contains a non-finite float`。
 
 ```extc
 // 结果：输出 36 49 7000
@@ -2113,8 +2114,9 @@ fn main() -> i32 {
 - **构建期能做什么。** 读文件允许，每次登记路径、内容摘要与大小，并作为缓存的依赖：改一个读入文件，
   下次构建就重算。写只允许求值器自己的构建目录，越界在 `open` 之前 trap（`O_CREAT` 不会先建出文件）。
   stdin 是 EOF；读时钟、读环境变量默认 trap，要放行就写 `--comptime-allow=time` / `--comptime-allow=env`
-  （放行即不写缓存，因为结果不再由输入决定）。入口文件里直接声明的 `extern!` 调用编译器看不见，
-  于是不缓存并警告 `comptime code calls <名字>; result is not cached`。
+  （放行即不写缓存，因为结果不再由输入决定）。标准库之外声明的 `extern!`（入口文件或自己写的模块）调用
+  编译器看不见，于是不缓存并警告 `comptime code calls <名字>; result is not cached`；标准库里的 `extern!`
+  是垫片本身，属于可记账的边界。
 - **预算。** `EXTC_COMPTIME_TIMEOUT` 给 CPU 秒（默认 10），`EXTC_COMPTIME_MEM` 给常驻内存 MiB（默认 1024）；
   单次构建的全部构建期值不超过 64 MiB。`--build` / `--run` 下超过 256 KiB 的值放二进制侧文件、链接期 `.incbin`；
   `-o` 与标准输出保持自包含（内联初始化式，并在 stderr 提示体积）。

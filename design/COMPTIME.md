@@ -157,7 +157,7 @@ staged compilation，六步：
 | stdin | 关闭 | 读即 EOF（不提供「从管道喂数据」的神秘行为） |
 | stdout / stderr | 构建日志 | 用户可以 `println` 调试；值走私有通道 |
 | 网络 / 时间 / 随机 / 环境变量 / 外部进程 | trap | 报错里列出 `--comptime-allow=…`；放行即**禁用缓存** |
-| `extern!` 调用 | 允许但不可记账 | 结果不缓存 + 警告：`comptime code calls %s; result is not cached` |
+| `extern!` 调用 | 允许但不可记账 | 标准库之外的 `extern!` 是黑盒：结果不缓存 + 警告 `comptime code calls %s; result is not cached`；标准库自己的 `extern!` 是插桩过的运行期边界（文件、时钟、环境都经它登记或 trap），可以缓存 |
 
 读的登记点只有 stdlib 的文件入口：`std::fs::openRead` 等最终落到运行期垫片（[fs.extc](../extC_Compiler/stdlib/std/fs.extc)、
 [coroutine.c](../extC_Compiler/src/back/coroutine.c) 里的文件打开函数）。comptime 模式下这些垫片把
@@ -166,7 +166,7 @@ staged compilation，六步：
 
 写限制与 stdin 关闭由 comptime 模式的运行期做（路径必须在构建目录下），**不是** OS 级沙箱。
 信任模型写清楚：comptime 代码就是你的构建代码，信任等级等同构建脚本；rlimit、超时、关闭 stdin、
-限制写目录是防误伤，不是防恶意依赖。`extern!` 能绕过 stdlib 的策略，因此它被标成不可记账、不缓存。
+限制写目录是防误伤，不是防恶意依赖。标准库之外的 `extern!` 能绕过 stdlib 的策略，因此它被标成不可记账、不缓存。
 
 ## 缓存与可复现
 
@@ -236,6 +236,8 @@ struct 都拒绝；运行期把 comptime 函数当值或调用是编译错误。
 库单元也能求值，产物不受影响。
 - **回填。** 站点换成按（类型, 字节）去重的 `static const` union 对象，两个站点读同一个对象；模块级绑定发射成
 `static T` 加幂等填充函数，入口调用一次。
+- **值边界。** 非有限浮点（NaN / 无穷）在求值器的打包环节按叶子检查，标量、数组元素与 struct 字段都拦，
+  文案是 `comptime result contains a non-finite float`；静态检查只看得到类型，值只有求值后才知道。
 - **缓存与尺寸。** 键由编译器版本、宿主标识、工作目录、影响 codegen 的 C 编译器参数与模块附加参数、以及构建期
   runner 的 C 文本摘要组成；值文件带头、长度与负载 SHA-256，原子写进 `.extc-cache/comptime`，命中时不建临时目录、
   不编译、不运行，负载摘要不符就当未命中。
@@ -243,13 +245,14 @@ struct 都拒绝；运行期把 comptime 函数当值或调用是编译错误。
   生成 C 只剩 `extern`；`-o` 与标准输出仍自包含并在 stderr 提示体积。
 - **构建期 I/O 与预算。** 读文件逐次登记进构建期清单（路径、摘要、大小），缓存条目把它们记成依赖，命中前逐条
   重算校验；写只允许求值器自己的构建目录，越界在 `open` 之前 trap；stdin 是 EOF；读时钟与读环境默认 trap，
-  `--comptime-allow=time` / `=env` 放行，放行即不写缓存。入口文件直接声明的 `extern!` 调用无法记账，
-  不缓存并警告。内存预算量常驻内存（`EXTC_COMPTIME_MEM`，默认 1024 MiB），CPU 预算用 `RLIMIT_CPU` 加 `alarm`。
+  `--comptime-allow=time` / `=env` 放行，放行即不写缓存。标准库之外声明的 `extern!` 调用（入口文件，
+  或自己写的模块）无法记账，不缓存并警告；标准库里的 `extern!` 是运行期垫片本身，属于可记账的边界。内存预算量常驻内存（`EXTC_COMPTIME_MEM`，默认 1024 MiB），CPU 预算用 `RLIMIT_CPU` 加 `alarm`。
   求值器用 512 MiB 的栈，因为大结果先在栈帧里成形再写出；被信号杀死的子进程按信号归因，`SIGKILL` / `SIGXCPU` /
   `SIGALRM` 报预算，其余信号报「求值器崩溃，请报告」，不与用户的程序错误混为一谈。
 - **溯源清单。** `--build` / `--run` 在构建目录写 `<名>.ct.deps`，每行是「摘要  大小  路径」；命中缓存时由缓存
   里的依赖重建这份清单，未命中时由求值器的读登记生成。清单是构建记录，不是运行期依赖。
-- **判据夹具与闸门。** `tests/comptime` 的 31 个夹具、68 项判定覆盖边界、求值、回填、缓存（含键里的工作目录与负载摘要）、侧文件与设计判据；
+- **判据夹具与闸门。** `tests/comptime` 的 32 个夹具、72 项判定覆盖边界、求值、回填、缓存（含键里的工作目录与负载摘要）、侧文件、
+  非有限浮点、库模块 `extern!` 不缓存与设计判据；
   `tools/check_comptime.py` 检查夹具与套件互相点名、名字带角色前缀、反例经 `reject`、构建期失败用例经
   `build_fail`，并用三种坏法做注入反证。闸门 0.03 s，挂在提交前档。
 - **仍未落。** `--comptime-*` 的选项形态（v1 用环境变量）、随机源与外部进程的默认 trap、`--bundle`（判据 12）。
