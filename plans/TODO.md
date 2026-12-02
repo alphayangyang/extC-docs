@@ -16,8 +16,8 @@
 
 ## 已排定顺序
 
-- **值级 comptime**：设计见 [COMPTIME.md](../design/COMPTIME.md)；A3 常量求值器已完成（数组长度接受常量表达式，
-  与将来的 comptime 实参共用一个求值器），接着按 C1–C4 落地。类型级 comptime 单独立项（v0.5）。
+- **值级 comptime**：设计见 [COMPTIME.md](../design/COMPTIME.md)；A3 常量求值器与 C1–C2（标注与边界、构建期求值、
+  常量回填）已落地，接着 C3（结果缓存、读记账、大块数据侧文件）与 C4（手册章节、示例、闸门）。类型级 comptime 单独立项（v0.5）。
 - **语法糖**（用户指定先做，并行往后放）：`f"…"` 的格式说明符、`if let` / `while let`、
   `?` 覆盖语句值位置、相邻循环融合都已搬进 `guide/` 或 `reference/`；下一批候选见 `CONCISENESS.md`（第 1 层 A/B
   残项、第 2 层跨 `par` 融合与 `ndview` 归约）。
