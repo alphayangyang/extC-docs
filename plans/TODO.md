@@ -16,6 +16,8 @@
 
 ## 已排定顺序
 
+- **值级 comptime**：设计见 [COMPTIME.md](../design/COMPTIME.md)；先做 A3 常量求值器（数组长度与 comptime 实参
+  共用一个求值器），再按 C1–C4 落地。类型级 comptime 单独立项（v0.5）。
 - **语法糖**（用户指定先做，并行往后放）：`f"…"` 的格式说明符、`if let` / `while let`、
   `?` 覆盖语句值位置、相邻循环融合都已搬进 `guide/` 或 `reference/`；下一批候选见 `CONCISENESS.md`（第 1 层 A/B
   残项、第 2 层跨 `par` 融合与 `ndview` 归约）。

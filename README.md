@@ -50,6 +50,7 @@ extC 是一门编译到 C11 的系统语言：没有虚拟机、没有共享运�
 | 页面 | 一句话 |
 |---|---|
 | [CORE](design/CORE.md) | 六条不许破的决定与预算表——动别处之前先看这页 |
+| [COMPTIME](design/COMPTIME.md) | 编译期求值：同一门语言的另一个运行时刻；边界只许值过 |
 | [TYPE-MODEL](design/TYPE-MODEL.md) | 值、引用、复合，各自装在什么载体里；拷贝/移动/借出/快照 |
 | [MEMORY-MODEL](design/MEMORY-MODEL.md) | 三种存储（帧 / 板块 / 对象表）与"该用哪个"的判据 |
 | [ALLOCATORS](design/ALLOCATORS.md) | 分配器分层：arena、板块、对象表各管什么 |
