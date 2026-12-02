@@ -82,8 +82,9 @@
 | par 循环的形状与限制 | [language.md](language.md) · 11.8 `par`：数据并行 | 部分 | `tests/par` |
 | 默认参数的求值与省略规则 | [language.md](language.md) · `11.9 默认参数` | 实现 | `tests/defaults` |
 | 任务并行：`nursery` / `spawn` / `chan<T>`，以及只读快照与分片容器 | [language.md](language.md) · 11.10 任务并行：`nursery`、`spawn`、通道 | 实现 | `tests/threads` · `tests/hashmap/partitioned.extc` |
+| 构建期求值：`@comptime` 函数与模块级绑定，结果按值回填到产物，可缓存、可记账 | [language.md](language.md) · 13. 构建期求值：`@comptime` | 实现 | `tests/comptime` |
 | 手册明确列出写不出来的形状与替代写法 | [language.md](language.md) · `12. 结果：现在写不出来的写法` | 部分 | `tests/errors` |
-| 剩下哪些形状只支持一部分 | [language.md](language.md) · `13. 已知局限` | 部分 | `tests/errors` |
+| 剩下哪些形状只支持一部分 | [language.md](language.md) · `14. 已知局限` | 部分 | `tests/errors` |
 
 ## 标准库：`reference/stdlib.md`
 

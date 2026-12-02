@@ -1542,6 +1542,7 @@ fn main() -> i32 {
 | `@frozen` | `struct` | 布局就是 C 的布局，是按值过 `extern!` 边界的门票 | `@frozen goes on a struct` / `appears twice` |
 | `@export` | **自由函数** | 生成 C 可见符号（非 `static`），C 可以直接调 | `@export goes on a function`（方法 / 泛型 / 协程 / `extern!` / 结构体 / 枚举 / 全局都拒） |
 | `@builtin` | 函数（**没有函数体**） | 声明由编译器实现（stdlib 用：`parallel::run`、域、`extc_viewOf`） | `appears twice` |
+| `@comptime` | 自由函数（带体）/ 模块级绑定 | 构建期求值，结果按值回填产物（见 13） | `@comptime` goes on a free function with a body, or on a module-level binding / appears twice |
 | `@overwrite` | 局部 `var` 声明 | 复用同一块存储；初始式必须恰好是 `new` | `` `@overwrite` needs `var` `` / `` `@overwrite` only applies to `new` `` |
 | `@ext` | `impl` 块 | 块扩展的是**别的模块**声明的类型（见 [`modules-cabi.md`](modules-cabi.md) 的 「@ext：扩展别的模块的类型要写出提供者」） | `` `@ext` applies to an `impl` block `` / `` `@ext` on an impl block of the type's own module `` |
 | `@recursive` / `@main` | — | 现在会被拒绝，编译器直说没有实现 | `` `@recursive` is not implemented yet ``（见 [`../TODO.md`](../plans/TODO.md)） |
@@ -2046,7 +2047,80 @@ fn main() -> i32 {
 
 ---
 
-## 13. 已知局限
+## 13. 构建期求值：`@comptime`
+
+`@comptime` 让声明在**构建时**求值，结果以值进入产物：运行期没有这段计算，也没有它的状态。
+标注只有两个位置：带函数体的自由函数，以及模块级绑定（`@comptime let` / `const` / `var`）。
+方法、泛型、协程、`extern!` 与 `@export` / `@module` / `@builtin` 的声明不能标；重复标注报 `appears twice`。
+
+调用点在任意表达式位置，实参必须是常量表达式：字面量、本模块或导入的 `const`、`@comptime` 绑定、
+数组与 struct 字面量、以及它们的字段与下标。`@comptime` 函数不能当值用，也不能在运行期调用，
+否则编译错误 `comptime function called at run time`。
+
+边界只让**值**通过，且是逐字节可写的那些：
+
+| 能过边界 | 说明 |
+|---|---|
+| `bool`、各宽度整数、`f32` / `f64` | 浮点按位搬运；非有限值（NaN / 无穷）拒绝 |
+| 无载荷 enum | 变体按标签值离开 |
+| 定长数组 | 元素须可过边界 |
+| struct | 每个字段都可过边界；不能带 `@drop` / `@value` / `@owning` / `@buffer` / `@sharesStorage` |
+| `unit` | 只能作伴生结果，不能是结果类型本身 |
+
+`ref` / `view` / `string` / `buf`、`task<T>` / `chan<T>` / `cell<T>` / `snap<T>` 句柄、带载荷 enum、
+函数类型都拒绝：它们要么是引用，要么带着运行期状态，越不过构建期边界。
+
+```extc
+// 结果：输出 36 49 7000
+struct pair { a: i64, b: i64 }
+
+@comptime fn sq(n: i64) -> i64 { return n * n }
+@comptime fn mk(n: i64) -> pair {
+    var p: pair
+    p.a = n * n
+    p.b = n * 1000
+    return p
+}
+@comptime let LIMIT: i64 = sq(6)
+
+fn main() -> i32 {
+    let p: pair = mk(7)
+    println(LIMIT, " ", p.a, " ", p.b)
+    return 0
+}
+```
+
+<!-- must-fail -->
+```extc
+// 结果：error: comptime function called at run time
+@comptime fn sq(n: i64) -> i64 { return n * n }
+
+fn main() -> i32 {
+    let f: fn(i64) -> i64 = sq
+    return i32(f(3))
+}
+```
+
+- **产物与代价。** 每个不同的（类型，字节）落一份 `static const` 对象，值相同的多个站点读同一个对象；
+  模块级绑定发射成 `static` 变量加一个幂等的填充函数，入口调用一次。产物里没有构建期代码，结果逐字节
+  由输入决定（浮点用宿主 IEEE，跨主机不保证逐位相同）。
+- **缓存。** 结果落在 `.extc-cache/comptime`（`EXTC_COMPTIME_CACHE_DIR` 改位置），键由编译器版本、
+  宿主标识、影响 codegen 的 C 编译器参数与构建期闭包的源码摘要组成；`--no-comptime-cache` 每次重算。
+  命中时不建临时目录、不编译、不运行。某次求值写过文件就不缓存（命中无法重放副作用）。`--build` / `--run`
+  还会在构建目录写 `<名>.ct.deps` 溯源清单，每行是读入文件的内容摘要、大小与路径；命中缓存时由缓存里的
+  依赖重建这份清单。
+- **构建期能做什么。** 读文件允许，每次登记路径、内容摘要与大小，并作为缓存的依赖：改一个读入文件，
+  下次构建就重算。写只允许求值器自己的构建目录，越界在 `open` 之前 trap（`O_CREAT` 不会先建出文件）。
+  stdin 是 EOF；读时钟、读环境变量默认 trap，要放行就写 `--comptime-allow=time` / `--comptime-allow=env`
+  （放行即不写缓存，因为结果不再由输入决定）。入口文件里直接声明的 `extern!` 调用编译器看不见，
+  于是不缓存并警告 `comptime code calls <名字>; result is not cached`。
+- **预算。** `EXTC_COMPTIME_TIMEOUT` 给 CPU 秒（默认 10），`EXTC_COMPTIME_MEM` 给常驻内存 MiB（默认 1024）；
+  单次构建的全部构建期值不超过 64 MiB。`--build` / `--run` 下超过 256 KiB 的值放二进制侧文件、链接期 `.incbin`；
+  `-o` 与标准输出保持自包含（内联初始化式，并在 stderr 提示体积）。
+- **出错时。** 构建期 trap 是编译错误，消息来自求值器并带源码位置（`trap: division by zero`）；
+  超时、超预算、求值程序编不过各有稳定文案，都说明失败发生在构建期。`--check-only` 只查边界，不执行求值。
+
+## 14. 已知局限
 
 多名字声明与并行赋值是语法糖：除纯字面量外，右边的每个值先落进一个隐藏临时量，再逐个目标写回。
 由此能撞上的局限：
