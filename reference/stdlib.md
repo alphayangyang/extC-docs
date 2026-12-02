@@ -14,6 +14,8 @@
 | `use std::hash::digest` | SHA-256 |
 | `use std::coro::scheduler` | 协程调度器 |
 | `use std::tui` | 终端屏幕对象与按键解码（raw 模式 + ANSI） |
+| `use std::env` | 环境变量（只读：`getenv`） |
+| `use std::proc` | 进程：`fork` / `wait` / 绑核，以及 `child`（起子进程、双向说话） |
 
 `use a::b` 找的就是文件 `a/b.extc`；搜索顺序是**入口文件所在目录 → 每个 `-I <dir>` → 标准库目录**
 （标准库目录 = `$EXTC_STD`，没设就是 `extc` 可执行文件旁边的 `../stdlib`）。
@@ -858,6 +860,7 @@ fn main() -> i32 {
 | `writerOf(fd)` | 造一个带 64 KiB 缓冲的 writer |
 | `reader` | `avail` / `buffered` / `fill` / `nextByte` / `eof` / `nextLine` / `nextLineRaw` / `skipSpace` / `nextToken` / `nextInt` |
 | `readerOf(fd)` | 造一个带 64 KiB 缓冲的 reader |
+| `waitReadable(fd, timeoutMs)` | `fn waitReadable(fd: i32, timeoutMs: i32) -> bool`：`poll(2)` 问「可读了吗」——`0` 只看一眼、负数一直等到可读；EOF 与错误也算可读（真读到什么由 `readSome` 说） |
 | `istream >>` | `mut ref i64` / `mut slice<u8>` / `mut ref u8`；`bad()` / `clear()` |
 | `flushOut` / `writeBytes` / `writeBytesRaw` | 冲 stdio 侧 / 进 cout 缓冲 / 直写 fd 1 |
 | `print` / `println` | `fn print(s: slice<u8>)` / `fn println(s: slice<u8>)`（不用链式写法的一行输出，走 cout 同一缓冲；数字仍用 `io::cout`）|
@@ -1050,8 +1053,14 @@ fn main() -> i32 {
 | `screen::fg(c)` / `screen::bg(c)` / `screen::bold` / `screen::resetStyle` | 前景色、背景色、粗体、复位 |
 | `screen::hideCursor` / `screen::showCursor` | 光标开关 |
 | `screen::flush` | 提交一帧（与 `io::cout` 同一个缓冲） |
+| `pollKey(fd, timeoutMs)` | 在 `timeoutMs` 毫秒内等一键：等到给 `some(key)`，没等到 `none`；**不改 fd 模式** |
 | `screen::nextKey` | 等价于 `readKey(self.fd)` |
+| `screen::pollKey(timeoutMs)` | 等价于 `pollKey(self.fd, timeoutMs)` |
 | `screen::close` | `@drop` 钩子，也是普通方法：退出备用屏、显示光标、flush、恢复终端；幂等 |
+
+`pollKey` 是唯一一种「等按键但不设截止时间到程序结束」的写法：它用 `poll(2)` 问「可读了吗」，
+可读才走同一条解码路径，所以**不会把调用方的 fd 切成非阻塞再切回来**。`readKey` 仍是阻塞的那一个；
+一帧里「该画的画完，剩下的时间等一个键」用 `screen::pollKey(16)`，别用阻塞的 `nextKey`。
 
 语义：`screen::open` 失败给 `failure(...)`（fd 不是终端就是 `notATerminal(fd)`），不 trap——
 要求"必须有终端"就写 `!`。打开后没显式 `close` 也没关系：`@drop` 在离开作用域时按相反顺序复原，
@@ -1363,6 +1372,40 @@ fn main() -> i32 {
 实测：`accept=s3pPLMBiTxaQ9kYGzzhZRbK+xOo=`（与 `openssl dgst -sha1 -binary | base64` 一致）·
 `op=1 fin=true masked=true len=2`。
 
+### `std::env`：环境变量
+
+| 名字 | 签名 |
+|---|---|
+| `getenv(name)` | `fn getenv(name: slice<u8>) -> ?string`；名字按字节精确匹配 |
+
+语义只有三条，都是「与 C 一致」的那三条：
+
+1. **有值给 `some(拷贝)`**。返回的是 arena 拥有的一份 `string`，不是 `environ` 里的指针 —— 所以值在
+   程序里活多久都行，但**改不了环境**：没有 `setenv` / `putenv`（改环境是进程级副作用，等真的需要再说）。
+2. **没有给 `none`**，与空值分得开：`EXTC_X=`（存在且为空）是 `some("")`，长度 0；`EXTC_X` 根本没定义才是 `none`。
+3. **比内部块更长的值照样对**：实现按 512 字节一块问、逐块拼，值在两次调用之间被别的线程改长也只是截断，不会越读。
+
+为什么需要一个运行期垫片：`getenv` 声明在 `<stdlib.h>` 里，而生成物**必带** `<stdlib.h>`；自己再写一份
+`extern!("libc") fn getenv(...)` 就是两份原型冲突（`conflicting types for 'getenv'`）。所以这一层是
+`stdlib/std/sys/env.extc` 的 `extc_os_envGet`，运行期只做「查 + 拷」。
+
+```extc
+use std::io
+use std::env
+fn main() -> i32 {
+    var pathOk: bool = false
+    if let some(v) = env::getenv("PATH") { pathOk = v.len() > i64(0) }
+    var missing: bool = true
+    match env::getenv("EXTC_DOCS_NOPE") {
+        some(v) => { missing = false }
+        none => { }
+    }
+    io::cout << "path:" << pathOk << " missing:" << missing << "\n"
+    return 0
+}
+```
+实测：`path:true missing:true`（`PATH` 总在；`EXTC_DOCS_NOPE` 没定义）。
+
 ### `std::proc`：进程
 
 | 名字 | 签名 |
@@ -1384,6 +1427,54 @@ fn main() -> i32 {
 }
 ```
 实测：`child` / `child-status=3`。
+
+### `std::proc::child`：起一个子进程、双向说话
+
+`child::spawn(cmd, args)` 是 `fork` + 两条 `pipe` + `dup2` + `execv` 的封装：子进程的 stdin/stdout
+接到两条管道上，父进程拿到的 `child` 就是「一个活着的程序 + 一个行缓冲」。
+
+| 名字 | 签名 |
+|---|---|
+| `child::spawn(cmd, args)` | `-> result<child, procError>`；`procError` 是 `pipeFailed` / `spawnFailed` |
+| `pid()` | 子进程 id |
+| `write(data)` / `writeLine(data)` | 往子进程的 stdin 写（不缓冲，返回写出的字节数；管道没了给 -1） |
+| `readLine()` / `tryReadLine()` / `readLineTimeout(ms)` | 读一行（不含换行；`\r\n` 的 `\r` 也去掉）；`try` 是 `ms=0`，`timeout` 没等到给 `none` |
+| `eof()` | 子进程的 stdout 已关 **且** 缓冲里没有残行 |
+| `wait()` / `waitTimeout(ms)` | 收尸并给退出码；`waitTimeout` 到点给 `none`（**不杀**子进程） |
+| `terminate()` / `kill()` | 发 `SIGTERM` / `SIGKILL` |
+| `closeInput()` / `closeOutput()` / `close()` | 半关一路 / 全关；`closeInput` 是**把 EOF 告诉子进程**的唯一办法 |
+
+三条容易踩的：
+
+* **`execv` 不查 `PATH`**：`cmd` 必须是路径（`"/bin/echo"`）。`cmd` 与每个 `args` 元素都必须 NUL 结尾 ——
+  字符串字面量与 `main(args)` 里的实参都天然满足。
+* **收尸前先关 stdin**。`cat`、`sed`、一个 REPL 会一直等 stdin 的 EOF；父进程手里那条写端不关，
+  `wait()` 就等到永远。`closeInput()` 就是这一句「我说完了」。
+* **SIGPIPE 由库管**：父进程忽略它（子进程退出后写管道是 `-1`，不是父进程死掉），子进程在 `execv`
+  之前恢复默认（不把父进程的选择偷偷传给别人的程序）。这是进程级行为，程序里别的地方改了它会互相影响。
+
+```extc
+use std::io
+use std::proc
+fn main() -> i32 {
+    var args: [1]slice<u8> = ["hi"]
+    var c = proc::child::spawn("/bin/echo", args[..])!
+    match c.readLine() {
+        some(line) => { io::cout << "line:" << line.view() << "\n" }
+        none => { io::cout << "line:<none>\n" }
+    }
+    let code = c.wait()
+    c.close()
+    io::cout << "code:" << code << "\n"
+    return 0
+}
+```
+实测：`line:hi` / `code:0`。退出码与 shell 同口径：正常退出是 `(status >> 8) & 255`，被信号终止是 `128 + 信号号`
+（`SIGTERM` ⇒ `143`）；`proc::wait(pid)` 那个老接口仍按「被信号杀死的报 0」。
+
+常设判据：`tests/proc/run.sh` —— 真起 `/bin/echo`、`/bin/cat`（双向 + `closeInput`）、`/bin/sleep`
+（`waitTimeout` + `terminate` ⇒ 143）、`/bin/true`（退出后写 ⇒ -1 且父进程活着）。
+
 
 ### `std::parallel`：线程（可切块的计算）
 
@@ -1633,7 +1724,8 @@ note:  what a program normally needs is `std::heap`: `plate::open` / `alloc` / `
 | `stdlib/std/sys/net.extc` | 裸 fd、epoll、socket、DNS 运行期 | `std::net`、`std::loop`、`std::coro::scheduler` |
 | `stdlib/std/sys/heap.extc` | `mmap` / `mprotect` / `munmap`、`extc_viewOf`、`extc_memCopy` | `std::heap` |
 | `stdlib/std/sys/bufrt.extc` | 缓冲区基质的预留 / 密排槽 / 归还 / 丢页入口 | `std::data::buf`、`std::text::string` |
-| `stdlib/std/sys/proc.extc` | `fork` / `waitpid` / `getpid` / `sched_setaffinity` / `exit` | `std::proc` |
+| `stdlib/std/sys/proc.extc` | `fork` / `waitpid` / `getpid` / `sched_setaffinity` / `exit`、`pipe` / `dup2` / `execv` / `kill`、SIGPIPE 垫片 | `std::proc` |
+| `stdlib/std/sys/env.extc` | `extc_os_envGet`（查 + 拷；`getenv` 不能自己声明的原因见 `std::env` 一节） | `std::env` |
 | `stdlib/std/sys/coroutine.extc` | 任务表运行期（`extc_task_begin` / `_zone` / `_end` / `_live`） | `std::coro::scheduler` |
 | `stdlib/std/sys/domain.extc` | 域的运行期入口 | 编译器 + 库 |
 

@@ -96,6 +96,9 @@
 | hashMap 遍历器 `iterKeys()` / `iterValues()`（`iter`/`next`/`value` 协议，for 与 while 通用） | [stdlib.md](stdlib.md) · 2. `stl::*`：容器 | 实现 | `stdlib/std/data/hashMap.extc` · `tests/hashmap/iter.extc` |
 | io/fs/net/http/proc/parallel/coro/json 等模块 | [stdlib.md](stdlib.md) · 3. `std::*`：模块 | 实现 | `stdlib/std/` |
 | 终端屏幕对象 `screen`、`color`、`key` 解码（备用屏/光标/定位/颜色 + 方向键与 Ctrl）；PTY 判据 | [stdlib.md](stdlib.md) · 3. `std::*`：模块 | 实现 | `stdlib/std/tui.extc` · `tests/tui` |
+| 非阻塞等键 `tui::pollKey(fd, timeoutMs)` / `screen::pollKey`：poll(2) 问可读，**不改 fd 模式** | [stdlib.md](stdlib.md) · 3. `std::*`：模块 | 实现 | `stdlib/std/tui.extc` · `tests/tui` |
+| 环境变量 `std::env::getenv`：有值给 `some(拷贝)`、缺给 `none`、空是 `some(空)`、分块拼接；运行期垫片 `extc_os_envGet` | [stdlib.md](stdlib.md) · 3. `std::*`：模块 | 实现 | `stdlib/std/env.extc` · `tests/env/run.sh` |
+| 子进程 `std::proc::child`：fork + 两条 pipe + dup2 + execv、行缓冲、`closeInput` 发 EOF、`waitTimeout` / `terminate`、父进程忽略 SIGPIPE | [stdlib.md](stdlib.md) · 3. `std::*`：模块 | 实现 | `stdlib/std/proc.extc` · `tests/proc/run.sh` |
 | 控制台对象 `stdin` / `stdout` / `stderr`（对象方法；与 `cin` / `cout` / `cerr` 同一份缓冲与读位置，可混用） | [stdlib.md](stdlib.md) · 3. `std::*`：模块 | 实现 | `tests/io/console_objects.extc` · `tests/io/console_range.extc` · `tests/io/run.sh` |
 | 程序级流 `fs::fout` / `fs::fin` 的对象口（`open` / `flush` / `close`；关过可重开） | [stdlib.md](stdlib.md) · 3. `std::*`：模块 | 实现 | `tests/fs/objects.extc` · `tests/fs/run.sh` |
 | JSON 对象层 `json::doc` / `json::value`（按字段读不再传四片参数） | [stdlib.md](stdlib.md) · 3. `std::*`：模块 | 实现 | `tests/json/object.extc` · `tests/json/run.sh` |
