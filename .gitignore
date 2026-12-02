@@ -1,3 +1,6 @@
 build/
 __pycache__/
 *.pyc
+
+# 构建期求值的缓存：示例在临时目录里跑，仓库里不留
+.extc-cache/

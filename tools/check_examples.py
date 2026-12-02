@@ -30,6 +30,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = pathlib.Path(os.environ.get("EXTC_DOCS") or HERE.parent)
 LIVE_DIRS = ("guide", "reference", "design", "plans")
 TMP = pathlib.Path("/tmp/extc-docex")
+ENV = dict(os.environ, EXTC_COMPTIME_CACHE_DIR=str(TMP / "cache"))
 BT = chr(96)
 FENCE = BT * 3
 
@@ -95,7 +96,7 @@ def main():
             f = TMP / (rel.replace("/", "_") + f"-{n}.extc")
             f.write_text(body if body.endswith("\n") else body + "\n", encoding="utf-8")
             try:
-                r = subprocess.run([extc, "--check-c", str(f)], capture_output=True, text=True, timeout=180)
+                r = subprocess.run([extc, "--check-c", str(f)], capture_output=True, text=True, timeout=180, env=ENV)
             except subprocess.TimeoutExpired:
                 bad.append(f"{rel}:{n}: extc --check-c 超时")
                 continue
@@ -108,7 +109,7 @@ def main():
                     continue
                 try:
                     run = subprocess.run([extc, "--run", str(f)], capture_output=True, text=True,
-                                         stdin=subprocess.DEVNULL, timeout=30)
+                                         stdin=subprocess.DEVNULL, timeout=30, env=ENV)
                 except subprocess.TimeoutExpired:
                     bad.append(f"{rel}:{n}: 负例 --run 超时（期望失败，不该发散）")
                     continue
@@ -128,7 +129,7 @@ def main():
             checked += 1
             try:
                 run = subprocess.run([extc, "--run", str(f)], capture_output=True, text=True,
-                                     stdin=subprocess.DEVNULL, timeout=30)
+                                     stdin=subprocess.DEVNULL, timeout=30, env=ENV)
             except subprocess.TimeoutExpired:
                 bad.append(f"{rel}:{n}: extc --run 超时（示例应无输入、不发散）")
                 continue
