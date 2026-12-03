@@ -1,6 +1,6 @@
 # 内联 C：标准库的叶子函数体
 
-> 状态：**已实现 · v1**（P0、P1、P2、P3 完整；P4 见"施工顺序"）。
+> 状态：**已实现 · v1**（P0、P1、P2、P3、P4 完整）。
 
 一句话：签名、类型、effects、调用约定全由 extC 侧写，C 只填函数体；C 体只许出现在标准库里。
 
@@ -123,6 +123,22 @@ v1 的折中：加载器在 token 流里找并发词汇——`chan` 与 `shared`
   `-Wunused-function` 替兄弟关系背锅。
 - 注入反证：加一个未登记的块、把清单的 reason 清空、写一个触发 `-Werror` 的体，闸门都必须红。
 
+## 平台缝台账
+
+
+发射的 C 只要碰非 ISO 的 API，就必须落在且只落在两处之一：
+
+- **C 体**（台账 `kind=body`）：`stdlib/std/sys/rt.extc`（pthread 与 eventfd）、
+  `stdlib/std/sys/thr.extc`（pthread 栈查询）、`stdlib/std/tui.extc`（ioctl）。它们每次构建都被 C 编译器
+  按 `-Wall -Wextra -Werror` 编一遍，也被 TSan 与 ASan 的源码级报告指到。
+- **发射字符串**（`kind=text`）：`bufrt.c` 的 `mmap` 与 `madvise`、`coroutine.c` 的 socket 与
+  epoll 后端、并行池、OS 垫片、回收运行期的 `madvise` 与 `clock_gettime`，以及 `threads.c` 的
+  `pthread_create` 与 `pthread_join`（跳转形状与 arena 拼接还表达不成 C 体签名）。这些行必须写清
+  "为什么还在这里"，并指向一个覆盖它的夹具。
+
+判据是集合相等：闸门从 `--dump-c-bodies` 拿标准库一侧，从 `src/back` 的字符串字面量拿编译器一侧，
+两边都剥注释、按词边界认符号，算出来的文件集合必须与台账完全一致。第二个 OS 的移植范围就从
+这份台账读出来：先改 C 体，再逐行消化 text 行，每消化一行删一行。
 ## 施工顺序
 
 - **P0 地基（完成）**：语法（两个位置）、`noeffects`、检查器、发射、`--dump-c-bodies`、
@@ -148,9 +164,11 @@ v1 的折中：加载器在 token 流里找并发词汇——`chan` 与 `shared`
   `extc_thr_spawn`（`pthread_create` 收函数指针）、`extc_thr_join`、三个 `extc_nursery_` 函数与
   `extc_thrArenaMerge`（参数是 `ExtcThread *`、`ExtcNursery *`、`extc_arena *`，C 体签名还表达不了）。
   `threads.c` 从 253 行变 252 行：搬走了 4 个函数的定义，留下的是类型、入口与队列管理。
-- **P4 平台缝**：把 OS 差异（eventfd、`pthread_getattr_np`、ioctl）收进 C 体站点，为第二个 OS 铺路。
-  eventfd（P1）、ioctl（P0）与 `pthread_getattr_np`（P3）都已是 C 体，剩下的是把"哪些 OS 差异在 C 体、
-  哪些还在字符串"记成台账并对账。
+- **P4 平台缝（完成）**：`eventfd`（P1）、ioctl（P0）与 `pthread_getattr_np`（P3）已经住进 C 体；
+  P4 把这条界线固定成台账 `stdlib/platform-seam.tsv` 与闸门 `tools/check_platform_seam.py`，
+  13 行（3 行 C 体、10 行仍在发射字符串里），每行一个理由与一个真实夹具。闸门两边都算非 ISO 的
+  头与符号，再双向对账：文件多了没登记红、台账多了陈旧行也红，理由为空或测试不存在同样红。
+  成本 0.11 秒，接入四档；没有搬动运行期代码，换到的是"第二个 OS 要改哪里"从口头清单变成可对账的文件。
 
 ## 行数账
 
@@ -161,6 +179,8 @@ TSan/ASan 的源码级报告、每站点一个 reason 与 test。
 P3 实测：`thr.extc` 66 行、`threads.c` 253 → 252 行。线程运行期的净额几乎打平，收益仍是那四条：
 被 `-Werror` 编过、被 TSan 指到源码行、每个站点有 reason 与 test、以及"活任务上限"这类策略从字符串
 里的 `fprintf` 变成能被夹具 exact 匹配的 `EXTC_C_TRAP`。
+
+P4 实测：新增台账 13 行与闸门约 380 行；没有搬动运行期代码，换到的是移植范围可对账。
 
 ## 选型（已定）
 
@@ -188,6 +208,8 @@ P3 实测：`thr.extc` 66 行、`threads.c` 253 → 252 行。线程运行期的
 4. 提交档墙钟增量不超过 2 秒（闸门 0.08 秒、夹具套件 5 秒）。
 5. 搬完 `channels` / `shared` 后 `tests/threads` 与 TSan 闸门全绿（P2 的门）。
 6. C 体总行数不超过 1500，每站点不超过 200。
+7. 平台缝台账双向对账（3 行 C 体、10 行发射字符串），每行理由非空且测试存在；
+   `--selftest` 五例注入（未登记的体、陈旧行、空理由、测试不存在、干净台账）。
 
 ## 实现清单
 
@@ -204,6 +226,7 @@ P3 实测：`thr.extc` 66 行、`threads.c` 253 → 252 行。线程运行期的
 10. 生成物：`--dump-c-bodies` 由发射器实现（只有它知道类型的 C 拼写）。
 11. 文档：手册"内联 C"章、特性总表一行、本稿。
 12. 加载器：`std::sys::rt` 与 `std::sys::thr` 的按需装入（token 词表、入口文件单独扫、诊断丢弃）。
+13. 台账：`stdlib/platform-seam.tsv` 与 `tools/check_platform_seam.py`（双向对账、剥注释、五例自证）。
 
 ## 与并发的交汇
 

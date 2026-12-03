@@ -8,9 +8,15 @@
 
 ### 1.1 多 OS 与平台缝
 
-现状：五个验收目标（22.04 / 24.04 / clang / musl / arm64-qemu）全是 Linux ABI，没有第二个 OS。跨 OS 需要一条 `extc_os_*` 缝、一个 `extc_program_main` 入口，以及一个核对缝是否被绕过的闸门（`tools/check_platform_seam.py`）。制约在运行期：通道用 eventfd，线程栈顶探测用 `pthread_getattr_np`，终端用 ioctl。矩阵本身见 [tools/platform/README.md](../extC_Compiler/tools/platform/README.md)。
+现状：五个验收目标（22.04 / 24.04 / clang / musl / arm64-qemu）全是 Linux ABI，没有第二个 OS。
+平台调用已经有台账：`stdlib/platform-seam.tsv` 与闸门 `tools/check_platform_seam.py`（见
+[INLINE-C](../design/INLINE-C.md)），13 行里 3 行是标准库 C 体、10 行还在发射字符串里。跨 OS 剩下的是搬那
+10 行、给入口一条 `extc_program_main` 缝，以及把矩阵扩成第二套 runner。制约集中在发射字符串一侧：
+回收运行期的 `mmap` 与 `madvise`、协程的 socket 与 epoll 后端、并行池、以及线程运行期的跳转入口。
+矩阵本身见 [tools/platform/README.md](../extC_Compiler/tools/platform/README.md)。
 
-选项：A macOS 先做（POSIX 近，eventfd 换成 pipe 或 kqueue，正好检验并发运行时的可移植性）；B Windows 先做（LLP64、ioctl、路径语义都要另写一层）；C 维持 Linux-only 一段时间。建议 A，约一到两周含 CI runner。
+选项：A macOS 先做（POSIX 近，`eventfd` 换成 pipe 或 kqueue，正好检验并发运行时的可移植性）；
+B Windows 先做（LLP64、ioctl、路径语义都要另写一层）；C 维持 Linux-only 一段时间。建议 A，约一到两周含 CI runner。
 
 ## 二、文档与发布
 
