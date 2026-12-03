@@ -6,46 +6,24 @@
 
 ## 一、口径与平台方向
 
-### 1.1 CORE 预算表与现状脱节
-
-[CORE](../design/CORE.md) 的预算表写模块 30、公开成员 664、编译器 C 代码 79,129 行，上限 20 / 300 / 55,000。现状：`python3 tools/manual_surface.py` 给出 1003 个成员（公开 809）；`stdlib/` 有 35 个 `.extc`（按同一文件口径扣掉 prelude 与 `sys` 内部模块是 32）；`src/` 的 C 与 `.inc` 合计 90,034 行。模块上限 20 来自"同一件事只留一个答案"做的去重，不是按域做的覆盖度分析；按 [TRIM](TRIM.md) 的合并原则落到现库大概只能到 26–27（估算，要复核）。
-
-选项：A 三轴改法——"每需求一个答案"保持硬不变式；模块数改成"20 个能力域 + 每域 checklist"；取消公开成员的全局硬上限，改成按域配额 + 净额加一删一。B 让现实向表靠拢——先冻结新增，按预算表删到 20 模块 / 300 成员。
-
-建议 A。约一天文档工作，但它决定后续所有"该不该加"的判断基准，拖越久越难改。
-
-### 1.2 多 OS 与平台缝
+### 1.1 多 OS 与平台缝
 
 现状：五个验收目标（22.04 / 24.04 / clang / musl / arm64-qemu）全是 Linux ABI，没有第二个 OS。跨 OS 需要一条 `extc_os_*` 缝、一个 `extc_program_main` 入口，以及一个核对缝是否被绕过的闸门（`tools/check_platform_seam.py`）。制约在运行期：通道用 eventfd，线程栈顶探测用 `pthread_getattr_np`，终端用 ioctl。矩阵本身见 [tools/platform/README.md](../extC_Compiler/tools/platform/README.md)。
 
-选项：A macOS 先做（POSIX 近，eventfd 换成 pipe 或 kqueue，正好检验并发运行时的可移植性）；B Windows 先做（LLP64、ioctl、路径语义都要另写一层）；C 维持 Linux-only 到 0.0.2 之后。建议 A，约一到两周含 CI runner。
+选项：A macOS 先做（POSIX 近，eventfd 换成 pipe 或 kqueue，正好检验并发运行时的可移植性）；B Windows 先做（LLP64、ioctl、路径语义都要另写一层）；C 维持 Linux-only 一段时间。建议 A，约一到两周含 CI runner。
 
-### 1.3 标准库的内联 C
+### 1.2 标准库的内联 C
 
 形态、约束、闸门与五条待选型见设计稿 [INLINE-C](../design/INLINE-C.md)。要拍板的是那五条选型，拍完按 P0–P4 施工。
 
 ## 二、文档与发布
 
-### 2.1 devlog 的日期口径
-
-现象：`devlog/analysis/` 与少数活文档的状态块里有晚于两仓最后 commit（2026-12-03）的日期，按"日期晚于最后 commit"统计共 16 处 / 4 个文件：`reference/features.md` 的状态块、`design/BOUNDS-CHECK-HOISTING.md` 的状态块、`devlog/analysis/GC-ROOFLINE.md` 九处、`devlog/analysis/MEMORY-MODEL-CURRENT.md` 五处。
-
-内容不一定假：`MEMORY-MODEL-CURRENT.md` 的 v41 条目声称 hashMap 561 行、摘要 `0042290b`，该 blob 真在 commit `5cb70172`（2026-11-19）里，条目却标"当前工作树，2026-12-07"——日期被写晚了，内容对应另一次真实工作。
-
-选项：A 按内容找 commit、把日期改成 commit 日（changelog 重锚用过同一套方法）；B 给 analysis 页统一加"日期不可作 commit 依据"的说明，不改具体日期。建议 A 处理两篇 analysis 与两个活文档状态块，其余在 analysis 的 README 写清口径。约半天。
-
-### 2.2 changelog 的六天缺口
-
-现象：2026-09-27 至 10-02 的活（约 415 个 commit，含 HTTP 服务器与 numpy ABI）没有条目，[changelog 的 README](../devlog/changelog/README.md) 已如实记着。
-
-选项：A 按 commit 补写六天汇总（一到两天）；B 宣布这是永久缺口，只留现状说明。建议 A 的缩水版：补一个"六天"汇总条目，不逐条重建。
-
-### 2.3 论文出口：会议还是期刊
+### 2.1 论文出口：会议还是期刊
 
 现状：`../extC_Compiler/paper/` 有三入口——SIGPLAN 12 页会议版、acmsmall 期刊版（38 页）、具名版；[SUBMISSION.md](../extC_Compiler/paper/SUBMISSION.md) 有页数账与 12 页裁剪方案（实现章约 −2.5 页、证明进附录 −2、roofline 推导 −1、四张表进附录 −2、设计章 −1.5、相关工作 −1）。匿名仓与 DOI 还没挂。
 
 选项：A 投会议：执行裁剪 + 匿名仓 + artifact 附录；B 投期刊或 arXiv：期刊版就是自然形态；C 先挂 arXiv 占位，再决定。建议有明确会期选 A，否则 C。裁剪约两到三天。
 
-### 2.4 comptime 的尾巴
+### 2.2 comptime 的尾巴
 
 [TODO](TODO.md) 已记：判据 2 的 `f(match …)`、判据 7 的写构建目录内部不可达；`--comptime-allow=`、`--comptime-cache=`、`EXTC_COMPTIME_*` 三套命名要不要收敛成一族选项。都不阻塞任何事，等下次动 comptime 时一起做。

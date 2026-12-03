@@ -1126,7 +1126,7 @@ Linux 侧红的是 `(a-cold)` 的 `tau_t`（cpu 遍 5.434 µs/pop），不是 `(
 **两个负结果（写进模型）。** ①「每分配清已还页位图」的幂等实现让四形状慢 4.4% / 5.2% / 3.5% / 5.5% —— 热路径只能容忍一个 `s->allocN++`，不能加分支；幂等性改由 `pgLive` + quiet 闸门保证，收敛结果逐 kB 相同。②`<sys/mman.h>` 不能 include：它声明 `mmap(void*)`，而本语言给 plate 的 stdlib 声明自己的 `uint8_t *mmap(...)` ⇒ `conflicting types for 'mmap'`，README 的 par 示例直接编不过；运行期改为自带 `extern int madvise(void *, size_t, int)` 与 `#ifndef MADV_DONTNEED / #define MADV_DONTNEED 4`（Linux 与 Darwin 都是 4）。
 
 **与 §6.10 的关系。** 两块合起来就是「无屏障、不搬移」这一支能做到的容量界：块级归还消掉「峰值后整块钉住」，页级归还把剩下的常数从 512 KiB 压到 4 KiB + ≈69 kB 元数据。残余两项（元数据常数、8 MiB slack）只能靠搬移式压实（停顿 ∝ 活集、需转发指针）或写屏障（已否决）消掉，记在 §8 开放项。
-### 6.12 R6 轮（2026-12-01）：块级归还接到 mutator 路径 —— 容量项不再依赖显式 settle
+### 6.12 R6 轮（2026-11-14）：块级归还接到 mutator 路径 —— 容量项不再依赖显式 settle
 
 §6.11 末段把一条限制留在清单里：**块级归还挂在 `extc_rc_settle` 上，只属显式路径**。于是「从不调用 `extc_rc_collect` 的程序」即使拥有大量已死块，容量也只能靠页归还吃掉块内空页，块本身（512 KiB 映射 + ≈69 kB 元数据）一直钉在堆上。本轮把块级归还移到**轮末**：与页归还同一个收尾分支，因此同一条自动路径（`extc_rc_maybeCollect` → `extc_rc_sweepStep`）上就会发生。
 
@@ -1399,7 +1399,7 @@ TLB 梯（每步跨一页、页内只碰 1 条 line ⇒ 数据工作集极小，
 - **sweep 口径不可混用**：`markcost` 的 0.58-0.61 ns/KB 是「全存活、elide 不生效」的纯扫描；真实形状的 sweep 含释放级联（promote 3.29 ms 对 ~3.4 MB 容量，sizeratio 1.47 ms 对 ~2 MB 容量），c_s 仍用 CALIBRATION §4 的标定值 0.0108 ns/B，不改。
 - **带宽屋顶未测 GC 侧流量**：phi_gc 只有理论值（每扫一个 64 B line 一次读），没有用 PCM/硬件计数器验（perf 不可用）。
 
-### 6.15 R-E 轮（2026-12-04）：把 tau_issue 算出来 —— 指令吞吐 × 每 pop 指令数（v27，无源码改动）
+### 6.15 R-E 轮（2026-11-14）：把 tau_issue 算出来 —— 指令吞吐 × 每 pop 指令数（v27，无源码改动）
 
 目的：§3.11 把 `tau_issue = Ir_pop/(IPC·f)` 写成形式，但两个因子都没测过。本节给两个因子的探针与五形状数据，结论与判据见 §3.12；**本轮不改 `src/` 一个字节**（只新增 `tools/probe/ipeak.c`）。
 
@@ -1520,7 +1520,7 @@ P3 的失败是有价值的：步数不是独立预测出来的，它由 `n = po
 2. **真正的杠杆是 T_LL，不是 b**：τ_pop 的 90 ns 里 88 ns 是访存（§3.12 的发射项只有 2-3 ns）。把随机链的 miss 变成 L3 命中只能靠「活集回到 LLC 覆盖内」；把 DRAM 延迟压下去只能靠**页级放大**（THP/2 MiB 对齐的 slab）——§6.14.7 已证 THP 对 chase 无效（≤0.27% 墙钟），但那是因为 slab 512 KiB 不满足 2 MiB 对齐、THP 根本没形成；本形状给出的是**必须先改分配粒度再谈大页**的证据链，列为下一轮候选（2 MiB 对齐的大块 slab + MADV_HUGEPAGE，判据：τ_pop 下降 ≥30% 且 RSS 增幅 ≤5%）。
 3. **`m` 进模型（式 3.13），并记录它的来源**：`m` 由步形态决定（浅栈 1.0 / 深栈批量 4.8），因此「同一形状改一个编译期开关就换屋顶」是可能的；这也解释了 §6.13 的冷档把 b 压到 32 却只拿到「均值 2.8 µs、尾部不变」的结果。R14 行随之扩展为「`m` 无机制模型」，见 §8.1。
 
-### 6.17 R-A 轮（2026-12-05）：用屋顶判据选标记路径 —— 冷档走批量、暖档走浅栈（v28）
+### 6.17 R-A 轮（2026-11-14）：用屋顶判据选标记路径 —— 冷档走批量、暖档走浅栈（v28）
 
 #### 6.17.1 为什么这是一个策略问题，而不是实现细节
 
@@ -1630,7 +1630,7 @@ P3 的失败是有价值的：步数不是独立预测出来的，它由 `n = po
 2. **`r->live` 是上一轮的标记量**：堆刚长大后的第一轮标记仍按旧值选路径（可能先走一次浅栈），第二轮起正确。与冷档 clamp 的语义完全一致，不是新引入的偏差。
 3. **它不改 Ir、不改 RSS、不改停顿上界**：改的是同一上界下每 pop 的单价。所以 `λ(r)` 不因这一轮下降 —— 下降的是冷档形状的墙钟，以及「路径退化把 `τ_pop` 抬到 300 ns」这个风险（§6.16.7 第 1 条）。
 
-### 6.18 R-W 轮（2026-12-09）：大槽的跨区出边用 64 B 组位图登记（v29）
+### 6.18 R-W 轮（2026-11-14）：大槽的跨区出边用 64 B 组位图登记（v29）
 
 #### 6.18.1 问题的形状：这一步与对象大小成正比
 
@@ -1750,7 +1750,7 @@ P3 的失败是有价值的：步数不是独立预测出来的，它由 `n = po
 
 4. **覆盖面按全语料量过**：1,530 个 `.extc` 逐个编译，18 个程序含 21 个 >32 域的类型（四个 gcbench 形状全部命中 —— `chase` 的整张图就以 `EXTC_RC_CONSERVATIVE` 分配，所以大槽在基准里是常态），真实应用生成的 C 里 `extc_rc_` 出现 0 次；跨区边只出现在 6 / 527 个可跑测试程序里，与位图同形的只有 t04。做法与数字见 `docs/analysis/WMARK-REACH.md`。
 
-### 6.19 v30：把「不丢内存」写进 tier 判定 —— criterion (d)（2026-12-11）
+### 6.19 v30：把「不丢内存」写进 tier 判定 —— criterion (d)（2026-11-16）
 
 #### 6.19.1 缺口在模型里的位置
 
@@ -1829,7 +1829,7 @@ if (g.rcSweepFree != -1 && g.needReclaim && !g.rcMemGrowth && unitAllAcyclic(&g,
 3. 判据按**循环深度**而不是「是否覆盖」判：`new` 在循环体里、`planArenaLevel==1` 就算，即使这一轮没有再赋值。
    这会让「循环里 new 一个数组但从不覆盖」的写法也发射运行期（RSS 不变，只是多了 11 处调用）；目前语料里这样的程序 3 个。
 
-### 6.20 v31：容量项闭合的最后一段 —— 巨块载荷的丢弃速率与复用缓存预算（2026-12-12）
+### 6.20 v31：容量项闭合的最后一段 —— 巨块载荷的丢弃速率与复用缓存预算（2026-11-16）
 
 §6.10–§6.13 把容量项写成 `C ≤ live + 4·#page(含活对象) + M_slab·#slab(含活对象) + slack`，§6.11/§6.12 又把「空块离链」接到了 mutator 路径。v31 补的是这个式子里**唯一还跟着历史峰值走**的一段：巨块载荷（一个 slab 只有一个槽、载荷自己 mmap）。
 
@@ -2936,7 +2936,7 @@ r'* = r'_max(M_max) = (M_max/L − 1)/κ_M
 | 工具：走步循环不读钟的结构断言 | `tools/check_mark_batch.py`（`batch walk reads no clock`、`shallow drain reads no clock`） |
 | 探针形状：release 通道（覆盖长命根槽） | `tests/gc-p0/src/rel_overwrite.extc` |
 
-**口径 v29（R-W 位图登记，2026-12-09，`reclaim.c` 4,738 行）**：`src/back/reclaim.c` = `845c57e2b230202efcd04639e07664d9`、`src/back/codegen.c` = `3ae6e499b6a2d64668ff1daf2eed26a2`（16,222 行，未改）、`tests/reclaim/driver.c` = `28dd4009ac7207f47e581a697c0d421f`（1,637 行，未改）、`build/extc` = `b5ad0e7cdcb7abbf0cd8f8f18b113570`。相对 v28（`7a157eb5…`/4,664 行）净 +74 行，17 个 hunk 的分段换算与逐条锚点见 `docs/analysis/REFS-V29.md`（禁止单一 offset 平移）；机制、A/B 与边界见 §6.18。下表是本节新增行的**绝对行号**：
+**口径 v29（R-W 位图登记，2026-11-14，`reclaim.c` 4,738 行）**：`src/back/reclaim.c` = `845c57e2b230202efcd04639e07664d9`、`src/back/codegen.c` = `3ae6e499b6a2d64668ff1daf2eed26a2`（16,222 行，未改）、`tests/reclaim/driver.c` = `28dd4009ac7207f47e581a697c0d421f`（1,637 行，未改）、`build/extc` = `b5ad0e7cdcb7abbf0cd8f8f18b113570`。相对 v28（`7a157eb5…`/4,664 行）净 +74 行，17 个 hunk 的分段换算与逐条锚点见 `docs/analysis/REFS-V29.md`（禁止单一 offset 平移）；机制、A/B 与边界见 §6.18。下表是本节新增行的**绝对行号**：
 
 | 主题 | 位置（v29 绝对行号）|
 |---|---|
@@ -2955,8 +2955,8 @@ r'* = r'_max(M_max) = (M_max/L − 1)/κ_M
 | 门禁：torture 的 t04 从 xfail 转严格 PASS | `tests/gc-torture/run.sh`（CASES 行）|
 | 文档：跳过表新增两行 | `docs/design/RECLAMATION.md`（`skip:wmark-noslot` / `skip:wmark-noslab`）|
 
-**口径 E2（回收计划收成一个值，2026-12-16）**：`src/back/codegen.c` = `02acf0b0ae84ece59fb2b70d604ddda7`（16,368 行，v31 的 16,346 行净 +22）、`src/back/reclaim.c` = `75ecc57760aa8c8d92bef3f4bd452529`（241 行；E1 起是数组头 + 24 个 `rt/*.inc`，渲染文本 4,780 行、md5 `29a6372e…`）、`build/extc` = `24ce5d0ab3e817bc5f8ddedee6773b84`。codegen.c 的 87 个变化块（七个决策字段搬进 `struct RcPlan`、`scanUnitReclaim` 改名 `rcPlanDecide`）与分段换算见 `docs/analysis/REFS-E2.md`；生成 C 逐字不变（`tools/emitted_identity.py --check` 430 行）。本附录此前各表钉在 v17/v21/v29 各期的绝对行号，本次不改它们，定位一律按符号 grep + REFS-E2 表。
+**口径 E2（回收计划收成一个值，2026-11-16）**：`src/back/codegen.c` = `02acf0b0ae84ece59fb2b70d604ddda7`（16,368 行，v31 的 16,346 行净 +22）、`src/back/reclaim.c` = `75ecc57760aa8c8d92bef3f4bd452529`（241 行；E1 起是数组头 + 24 个 `rt/*.inc`，渲染文本 4,780 行、md5 `29a6372e…`）、`build/extc` = `24ce5d0ab3e817bc5f8ddedee6773b84`。codegen.c 的 87 个变化块（七个决策字段搬进 `struct RcPlan`、`scanUnitReclaim` 改名 `rcPlanDecide`）与分段换算见 `docs/analysis/REFS-E2.md`；生成 C 逐字不变（`tools/emitted_identity.py --check` 430 行）。本附录此前各表钉在 v17/v21/v29 各期的绝对行号，本次不改它们，定位一律按符号 grep + REFS-E2 表。
 
-**口径 E3（codegen.c 按主题分节，2026-12-17）**：`src/back/codegen.c` 现为 75 行（39 行文件头 + 14 行说明块 + 22 条 `#include "cg/*.inc"`），22 个分节文件合计 16,368 行，渲染文本 md5 仍是 `02acf0b0ae84ece59fb2b70d604ddda7` ⇒ **本附录与各表里的 codegen.c 行号仍指同一行正文**，只是物理位置在某个 `src/back/cg/*.inc` 里；`src/back/reclaim.c` = `75ecc57760aa8c8d92bef3f4bd452529`（241 行，渲染文本 4,780 行、md5 `29a6372e…`）。`build/extc` = `eaa22babe131cfc6360fac7eb51a7b0c`：与 E2 的 `24ce5d0a…` 不同是因为 DWARF 记录分节文件名与节内行号，**生成 C 逐字不变**（`tools/emitted_identity.py --check` 430 行）⇒ 二进制 md5 不再当源码指纹。旧行号的分节坐标（22 行分节表、节内偏移、抽样核对）见 `docs/analysis/REFS-E3.md`。
+**口径 E3（codegen.c 按主题分节，2026-11-16）**：`src/back/codegen.c` 现为 75 行（39 行文件头 + 14 行说明块 + 22 条 `#include "cg/*.inc"`），22 个分节文件合计 16,368 行，渲染文本 md5 仍是 `02acf0b0ae84ece59fb2b70d604ddda7` ⇒ **本附录与各表里的 codegen.c 行号仍指同一行正文**，只是物理位置在某个 `src/back/cg/*.inc` 里；`src/back/reclaim.c` = `75ecc57760aa8c8d92bef3f4bd452529`（241 行，渲染文本 4,780 行、md5 `29a6372e…`）。`build/extc` = `eaa22babe131cfc6360fac7eb51a7b0c`：与 E2 的 `24ce5d0a…` 不同是因为 DWARF 记录分节文件名与节内行号，**生成 C 逐字不变**（`tools/emitted_identity.py --check` 430 行）⇒ 二进制 md5 不再当源码指纹。旧行号的分节坐标（22 行分节表、节内偏移、抽样核对）见 `docs/analysis/REFS-E3.md`。
 
-**口径 v33（S1：容量归还收敛成一个水位，2026-12-20）**：`src/back/reclaim.c` = `a8706acf8b9b144399e46fa2c73ad000`（241 行；渲染文本 4,780 行、md5 `2ad2ae580109578b77d6f096214b19f1`）、`src/back/codegen.c` = `6ba135e22e86ec89d5cd8aa416a994bc`（75 行，未改）、`tests/reclaim/driver.c` = `28dd4009ac7207f47e581a697c0d421f`（1,637 行，未改）、`build/extc` = `b5a05be1ce5780d34a8f50b4e322322a`。相对 v32（`75ecc577…` / 241 行、渲染文本 4,805 行 / `93a53fde…`）渲染文本净 −25 行：删 `52-slab-release.inc` 与 `53-page-release.inc`，新增 `52-capacity-release.inc` 与 `53-slot-release.inc`，并在 `00-head.inc` / `21-wmark.inc` / `33-hugefree.inc` / `41-budget.inc` / `62-sweep.inc` 各删几行。**本附录不再为新机制新增数字行号表**：定位一律按符号（`extc_rc_surplus` / `extc_rc_pageWorth` / `extc_rc_slabUnlink` / `extc_rc_returnStep` / `[return]` 探针），v32→v33 的分段换算表、被替换块清单与绝对锚点全部收在 `docs/analysis/REFS-V33.md`；机制、价目表与边界见 §6.21，生成 C 的逐字节基线已按本轮重冻结。
+**口径 v33（S1：容量归还收敛成一个水位，2026-11-16）**：`src/back/reclaim.c` = `a8706acf8b9b144399e46fa2c73ad000`（241 行；渲染文本 4,780 行、md5 `2ad2ae580109578b77d6f096214b19f1`）、`src/back/codegen.c` = `6ba135e22e86ec89d5cd8aa416a994bc`（75 行，未改）、`tests/reclaim/driver.c` = `28dd4009ac7207f47e581a697c0d421f`（1,637 行，未改）、`build/extc` = `b5a05be1ce5780d34a8f50b4e322322a`。相对 v32（`75ecc577…` / 241 行、渲染文本 4,805 行 / `93a53fde…`）渲染文本净 −25 行：删 `52-slab-release.inc` 与 `53-page-release.inc`，新增 `52-capacity-release.inc` 与 `53-slot-release.inc`，并在 `00-head.inc` / `21-wmark.inc` / `33-hugefree.inc` / `41-budget.inc` / `62-sweep.inc` 各删几行。**本附录不再为新机制新增数字行号表**：定位一律按符号（`extc_rc_surplus` / `extc_rc_pageWorth` / `extc_rc_slabUnlink` / `extc_rc_returnStep` / `[return]` 探针），v32→v33 的分段换算表、被替换块清单与绝对锚点全部收在 `docs/analysis/REFS-V33.md`；机制、价目表与边界见 §6.21，生成 C 的逐字节基线已按本轮重冻结。

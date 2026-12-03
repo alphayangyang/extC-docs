@@ -216,17 +216,11 @@
   语义契约与分阶段见 [`ARRAY.md`](../design/ARRAY.md)。
 ## 文档工程
 
-- `stdlib.md` 的**公开面欠账**（`python3 tools/manual_surface.py --worklist` 现算，当前 21 个）：看着是
-  内部助手但没写 `@private` 的成员，集中在 `std::data::map`（`borrowLeft` / `borrowRight` / `childSlot` /
-  `dropChild` / `firstKey` / `freeNode` / `growStores` / `height` / `kidsCnt` / `lastKey` / `leafFor` /
-  `lowerIn` / `mergeLeft` / `mergeRight` / `newNode` / `nodeCount` / `subMinKey`）与 `std::io` 的
-  `newlineAfter`、`std::text::string` 的 `pNumeric` / `pPoison` / `pStale`。两条路：真对外的补进
-  `stdlib.md`；其余**标 `@private`** 收口，让清单反映真实 API。数量以命令输出为准，不在页里手抄。
+- 公开面收口：`manual_surface.py --worklist` 为 0（19 个内部助手标了 `@private`，6 个手册逐项写过的保持公开）。
+  新增成员时以 `--worklist` 与 `--check` 为准；域清单见 [SURFACE](../design/SURFACE.md)。
 - **另一批欠账不能靠标 `@private` 解决**：`std::http` 的 `findSub` / `putBytes` / `lower`
   被 `tests/http/*` 直接引用（它们事实上是**被测试的使用面**）。要么写进文档，
   要么把测试改成只走公开入口 —— 在此之前不要标私有。
-- **还剩一处恒不执行的判断**（条件写成 `0 && …`）：`src/check/check_top.c` 里的一处
-  `if (0 && typeContainsRef(...))`。它上面的 `coroDeferred` 分支已经取代了它 ⇒ 连那段判断一起删掉即可。
 - **给公开 API 继续补 `@code` 使用例**（现有 13 个模块；`std::io` 的重载细节、`hmac`、
   `std::net` / `ws` 等还没有）。
 - 语言页还缺最小例子：协程（`coroutine<A,B>` / `yield`）与域（`ext`），
