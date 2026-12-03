@@ -12,10 +12,6 @@
 
 选项：A macOS 先做（POSIX 近，eventfd 换成 pipe 或 kqueue，正好检验并发运行时的可移植性）；B Windows 先做（LLP64、ioctl、路径语义都要另写一层）；C 维持 Linux-only 一段时间。建议 A，约一到两周含 CI runner。
 
-### 1.2 标准库的内联 C
-
-形态、约束、闸门与五条待选型见设计稿 [INLINE-C](../design/INLINE-C.md)。要拍板的是那五条选型，拍完按 P0–P4 施工。
-
 ## 二、文档与发布
 
 ### 2.1 论文出口：会议还是期刊

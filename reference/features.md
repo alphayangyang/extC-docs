@@ -83,8 +83,9 @@
 | 默认参数的求值与省略规则 | [language.md](language.md) · `11.9 默认参数` | 实现 | `tests/defaults` |
 | 任务并行：`nursery` / `spawn` / `chan<T>`，以及只读快照与分片容器 | [language.md](language.md) · 11.10 任务并行：`nursery`、`spawn`、通道 | 实现 | `tests/threads` · `tests/hashmap/partitioned.extc` |
 | 构建期求值：`@comptime` 函数与模块级绑定，结果按值回填到产物，可缓存、可记账 | [language.md](language.md) · 13. 构建期求值：`@comptime` | 实现 | `tests/comptime` |
+| 内联 C：标准库写叶子函数体的方式（签名 extC、C 只填函数体） | [language.md](language.md) · `14. 内联 C：标准库里的 C 体` | 实现 | `tests/inline-c` |
 | 手册明确列出写不出来的形状与替代写法 | [language.md](language.md) · `12. 结果：现在写不出来的写法` | 部分 | `tests/errors` |
-| 剩下哪些形状只支持一部分 | [language.md](language.md) · `14. 已知局限` | 部分 | `tests/errors` |
+| 剩下哪些形状只支持一部分 | [language.md](language.md) · `15. 已知局限` | 部分 | `tests/errors` |
 
 ## 标准库：`reference/stdlib.md`
 
