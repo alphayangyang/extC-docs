@@ -46,6 +46,6 @@
 
 选项：A 投会议：执行裁剪 + 匿名仓 + artifact 附录；B 投期刊或 arXiv：期刊版就是自然形态；C 先挂 arXiv 占位，再决定。建议有明确会期选 A，否则 C。裁剪约两到三天。
 
-### 2.4 comptime 的两条尾巴
+### 2.4 comptime 的尾巴
 
-[TODO](TODO.md) 已记：判据 12 的 `--bundle` 发布形态推迟；`--comptime-allow=`、`--no-comptime-cache`、`EXTC_COMPTIME_*` 三套命名要不要收敛成一族选项。两条都不阻塞任何事，等下次动 comptime 时一起做。
+[TODO](TODO.md) 已记：判据 2 的 `f(match …)`、判据 7 的写构建目录内部不可达；`--comptime-allow=`、`--comptime-cache=`、`EXTC_COMPTIME_*` 三套命名要不要收敛成一族选项。都不阻塞任何事，等下次动 comptime 时一起做。
