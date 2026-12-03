@@ -68,6 +68,7 @@ extC 是一门编译到 C11 的系统语言：没有虚拟机、没有共享运�
 | [ARRAY](design/ARRAY.md) | 数组与视图语义、rank 与形状 |
 | [MODULES](design/MODULES.md) | 模块身份、导入、门面、所有权边界 |
 | [VOCABULARY](design/VOCABULARY.md) | 词汇表：一词一义，以及命名冲突的候选方案 |
+| [INLINE-C](design/INLINE-C.md) | 标准库的内联 C：签名 extC、函数体纯 C，只许标准库 |
 
 ### 计划 `plans/` —— 还差什么
 
@@ -78,6 +79,7 @@ extC 是一门编译到 C11 的系统语言：没有虚拟机、没有共享运�
 | [LIBRARY-SHAPE](plans/LIBRARY-SHAPE.md) | 标准库该长什么样 |
 | [CONCISENESS](plans/CONCISENESS.md) | 简洁度量尺与糖清单 |
 | [ELEMENT-REFS](plans/ELEMENT-REFS.md) | 元素引用：借容器里的东西而不拷贝 |
+| [PENDING](plans/PENDING.md) | 待拍板：有证据、有方案、等你定的决定 |
 
 ## 开发记录 `devlog/` 与历史 `archive/`
 
