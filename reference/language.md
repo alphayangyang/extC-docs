@@ -2051,8 +2051,11 @@ fn main() -> i32 {
   返回 `false`。元素必须拥有自己指的东西（R7）：拥有存储的元素按移动过去，`@value` 的元素
   克隆一份。`fd()` 可读当且仅当队列非空，可以直接交给 `std::sys::coroutine` 的 `loop` 等 epoll。
 - 跨任务共享只读：`shared<T>` 由单写者 `publish` 整份值、读者 `snapshot()` 拿只读句柄、
-  用完 `release()`，元素必须是纯数据（带 `@drop` 的在类型层被拒）；写多的键空间用
-  `partitionedMap<K, V>` 切片，`takeShard`/`putShard` 一次把一片交给一个任务。
+  元素必须是纯数据（带 `@drop` 的在类型层被拒）；写多的键空间用 `partitionedMap<K, V>` 切片，
+  `takeShard`/`putShard` 一次把一片交给一个任务。
+- 快照句柄一个主人：`snapshot<T>` 是 `@noCopy`，绑到新名字是按值移动，块尾自动归还；`clone()`
+  是唯一加主人的入口，`release()` 提前归还并把句柄清空（再读是 `trap: read a snapshot that was
+  released`）。句柄不能跨线程。
 - trap：子任务里 trap 会传播到 nursery，其余任务照常跑完再汇合（不取消）。
 - 不提供的：锁、原子、内存序、任务池。规则全文与判据在文档项目的 `design/THREADS.md`。
 

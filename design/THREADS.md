@@ -1,6 +1,6 @@
 # 线程与通道（设计稿）
 
-> 状态：**设计稿 v1（实现到 M8）** —— 检查器、运行时地基（M2）、只读外借（M3）、通道运行期（M4）、块形态（M5）、并发门禁（M6）、只读快照发布（M7）与分片容器（M8）已按本页落地。本页是实现的判据来源。最后核对 2026-12-01。
+> 状态：**设计稿 v1（实现到 M8）** —— 检查器、运行时地基（M2）、只读外借（M3）、通道运行期（M4）、块形态（M5）、并发门禁（M6）、只读快照发布（M7）与分片容器（M8）已按本页落地。本页是实现的判据来源。最后核对 2026-12-03。
 
 本页讲**任务并行**：多条独立的控制流，各自可以阻塞、可以有自己的事件循环。
 它与 [PARALLEL.md](PARALLEL.md) 的数据并行互不替代：`par` 切一片数据、一个纯函数；
@@ -197,8 +197,8 @@ fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 {
 拥有的存储，`@drop` 把那片交还」，于是整个值可以搬过通道、搬给任务；检查器仍然继续查**存储
 里装的东西**能不能走（视图按元素类型判，`ref` 字段仍拒 —— 目标没跟着来）。`string`、
 `buf<T>`、`dense::block<T>`、`partitionedMap<K, V>` 都标了它；`@buffer` 是同一承诺在
-`new T[n]` 家族里的写法。反方向有两条收紧：`snapshot<T>` 句柄不能跨线程（可复制的普通值，
-复制过去会双重 `release`）；元素带 `@drop` 的类型不能进快照（快照只 `free` 字节、不跑元素
+`new T[n]` 家族里的写法。反方向有两条收紧：`snapshot<T>` 句柄不能跨线程（它是 `@noCopy`，
+一个句柄一个主人，绑到新名字在编译期就是移动，不是复制）；元素带 `@drop` 的类型不能进快照（快照只 `free` 字节、不跑元素
 钩子，`shared<string>` 在类型层被拒）—— 拥有存储的值要跨线程就走通道。
 
 trap 语义：子任务 trap ⇒ 该线程先把原始信息打到 stderr（`extc_die` 上挂的任务钩子
@@ -233,18 +233,23 @@ idx.publish(entries)                        // 写者：实参 slice 的每个�
 var snap: snapshot<Index> = idx.snapshot()  // 读者：锁内把当前快照的引用计数 +1
 let n = snap.len()                          // 空快照合法：第一次 publish 之前 len() = 0
 let e = snap.at(k)                          // 按值取回（元素自包含，守 R7）
-snap.release()                              // 显式归还；最后一个读者归还时整份快照才 free
+var snap2: snapshot<Index> = snap.clone()   // 第二个主人：引用计数 +1（句柄是 @noCopy，各持一份）
+snap.release()                              // 提前归还并清空句柄；不写就在块尾自动归还
 ```
 
 - 发布单元由用户定：一次 `publish` 换一整份快照，没有局部更新的语义（局部更新属于锁或并行
   结构，不在目标里）；
 - 快照的存储是 `malloc` 出来的一块（元素紧挨着）。写者在新块里写完、锁内换指针，于是读者
   要么看见旧整份、要么看见新整份，没有半份；
-- 旧快照按**引用计数**归还：`snapshot()` retain、`release()` release，最后一个读者离开
+- 旧快照按**引用计数**归还：`snapshot()` retain、`clone()` 再 retain 一份、`release()` release（写不写都行 —— 句柄在块尾
+  自动归还），最后一个读者离开
   时整份 `free`；不是设计稿先前写的 region 记账，因为读者可能在不同任务、各自不共享 arena；
 - `shared<T>` 句柄可以跨线程（它就是单写者的入口，写仍要走 `mut ref`）；`snapshot<T>`
-  的句柄**不能**跨线程——句柄是可复制的普通值，复制过去会双重 `release`，所以检查器按
-  R2/R8 拒（`snapshot<i64> cannot cross a thread`）；
+  的句柄**不能**跨线程——它是 `@noCopy`，一个句柄一个主人，检查器按 R2/R8 拒
+  （`snapshot<i64> cannot cross a thread`）；句柄的所有权协议：一个主人、`clone()` 加一个、
+  块尾自动归还、`release()` 提前归还并把句柄清空（事后自动归还是空操作），读已归还的句柄
+  在运行期 trap（`trap: read a snapshot that was released`），进程退出时注册表兜底释放残留
+  句柄；
 - 元素守 R7：`shared<slice<i64>>` 在类型层就被拒（`slice<i64>` cannot be published in a
   snapshot），所以快照块里不需要再挂别的存储，`release` 一次就能整块归还；
 - 读者看不见原子、看不见内存序：`snapshot()` 返回编译器认定的只读句柄，写者手里没有读者
@@ -286,8 +291,8 @@ let back: bool = m.putShard(i64(0), shard)                // 任务交回后装�
 | M3 | 只读外借的冻结（记在实参的根绑定上、嵌套用栈恢复）、每任务一个 `coro::loop`（地方表/`dyn` 槽表/协程表按线程分开，任务退出时经弱钩子归还） | 完成 |
 | M4 | `chan<T>` 运行期：互斥量 + 两个条件变量 + 环形队列 + eventfd；消息按值拷贝、接收即归还；`withCap`/`send`/`recv`/`tryRecv`/`close`/`fd` 六个方法发射；5 条真跑判据（收发、背压、千条消息、结构体消息、eventfd 可读） | 完成 |
 | M5 | `spawn { … }` 块形态（块收成一个私有顶层函数，捕获按值成为它的参数）、嵌套 nursery、trap 之后不取消（其余任务跑完、按 spawn 序 join、退出码非零） | 完成 |
-| M6 | 并发门禁：`tests/threads` 进提交档与 CI（M6 时 34 项，M8 后 45 项、约 4 s）；`gate-tsan` 把可运行线程用例放进 ThreadSanitizer 构建，要求零报告，并且自带注入自测（合成竞争必须被报出）（M6 时 14 例，M8 后 21 例）| 完成 |
-| M7 | 只读快照发布：`shared<T>` 写者发布整份 `slice<T>`、`snapshot<T>` 读者句柄（`len`/`at`/`release`）、引用计数快照、元素守 R7、7 条用例（单线程、旧快照存活、两个 reader 任务、边发布边读）| 完成 |
+| M6 | 并发门禁：`tests/threads` 进提交档与 CI（M6 时 34 项，快照所有权之后 56 项、约 4 s）；`gate-tsan` 把可运行线程用例放进 ThreadSanitizer 构建，要求零报告，并且自带注入自测（合成竞争必须被报出）（M6 时 14 例，快照所有权之后 29 例）| 完成 |
+| M7 | 只读快照发布：`shared<T>` 写者发布整份 `slice<T>`、`snapshot<T>` 读者句柄（`len`/`at`/`release`/`clone`）、引用计数快照、句柄所有权协议（`@noCopy` + 块尾自动归还）、元素守 R7、13 条用例（单线程、旧快照存活、两个 reader 任务、边发布边读、临时句柄、`clone` 两个主人、提前归还、读已归还句柄 trap、复制句柄被拒）| 完成 |
 | M8 | 分片容器 `partitionedMap<K, V>`：8 片定长数组 + `partOf` 路由、`takeShard`/`putShard` 搬家（在外借的片不在容器里）、本身不线程安全；`@owning` 让自包含值可跨线程（R7/R8 的通行证）；通道 `send` 改成「拥有元素移动、`@value` 元素克隆」；快照元素拒 `@drop`；8 个 handler 分工的并发用例 + 分片单测 | 完成 |
 
 M1 期间 `nursery` 与 `spawn` 只被检查、不被发射；M2 已把发射接上：`nursery` 发成
@@ -323,6 +328,16 @@ slice 存进一个临时、再发 `extc_cell_publish(cell, p.data, p.len)`，`sn
 的名字，而 prelude 的保留定义会把它顶掉。结论是不把常用词变成语言的保留名，改用
 `shared<T>`/`snapshot<T>`（内部 C 类型与 plan 位不变，只改用户可见的名字）。
 
+快照句柄的所有权协议是在这一步收口的：`snapshot<T>` 标成 `@noCopy`，于是把它绑到新名字、按值传参、
+从函数按值返回都是移动，复制在编译期就被拒；`clone()` 是唯一能加主人的入口（发成 retain 后返回同一个
+指针）。自动归还不靠合成 `@drop` 钩子——合成的 `FuncDef` 会绕过解析期「`@drop` needs a `@noCopy`
+or `@value` struct」的检查，还会被实例登记当成真的钩子；改成发射端按类型名识别（与 `cType` 把
+`snapshot` 映成 `ExtcSnap *` 同源），块尾发一行 `extc_snap_drop`。`release()` 发成
+`extc_snap_release_ex(&(句柄))`，先把句柄置空再减计数，所以「先 `release()` 再离开作用域」不会二次
+归还；`len`/`at` 碰到空句柄 trap，不静默给 0。计数减到零才 `free`，进程退出时由一张侵入式链表注册表
+兜底释放残留句柄（`c.snapshot().len()` 这样的临时量也不泄漏），`extc_cell_freeAll` 因此只收格子本身，
+退出清理只走注册表一条路。
+
 M8 没有新增运行期对象：`partitionedMap` 是纯 stdlib（一份 `[8]hashMap<K, V>` 加每片一格簿记），
 `takeShard`/`putShard` 分别发成 `elemTake`/`elemPut` 的搬移。语言这一侧补的是**值能不能走**：
 新属性 `@owning` 让自包含容器第一次过 R7/R8；通道 `send` 这一侧把拥有元素的实参标成移动
@@ -354,8 +369,8 @@ M8 没有新增运行期对象：`partitionedMap` 是纯 stdlib（一份 `[8]has
 7. 无泄漏：10,000 次 spawn/join 与 1,000,000 条消息之后，分配计数归零、常驻内存不增长；
 8. 借用期安全：借出的块在父作用域被提前释放必须是编译失败，而不是运行期概率；
 9. 并发正确性：ThreadSanitizer 下跑通道 + 8 个 handler + 快照发布，零报告。由 `gate-tsan` 守着
-   21 个可运行的线程用例（收发、背压、块形态、嵌套、trap、协程、快照发布与双读者压力、容器
-   过通道的搬运、8 个 handler 各领一片的分片形状）；
+   29 个可运行的线程用例（收发、背压、块形态、嵌套、trap、协程、快照发布与双读者压力、句柄
+   的所有权、容器过通道的搬运、8 个 handler 各领一片的分片形状）；
 10. 性能下限：spawn+join < 100 µs；4 线程 1M 条 i64 消息吞吐 > 1 M/s。由 `bench/threads`
     守着（`bash bench/threads/run.sh`，口径与机器写在同一目录的 SPEC.md / RESULTS.md）：本机
     1 个空任务的往返约 14 µs、4 个生产者各发 25 万条的通道约 220 ms（4.6 M/s），两条下限
