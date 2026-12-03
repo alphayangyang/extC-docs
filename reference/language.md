@@ -1535,7 +1535,7 @@ fn main() -> i32 {
 | 注解 | 能标在哪 | 现在的要求 | 写错的报错 |
 |---|---|---|---|
 | `@private` | 顶层声明；`struct` 的字段或方法 | 跨模块不可见 | `@private does not apply to this declaration` / `appears twice` |
-| `@inline` | 函数 / 方法 | 调用必须内联；**递归（含互递归）不行** | `` `@inline` cannot be honoured: `f` reaches itself `` / `needs a body, and an extern declaration has none` |
+| `@inline` | 函数 / 方法 | 调用必须内联；**自己处在调用环上不行**（互递归也算；它调用的函数递归不牵连它） | `` `@inline` cannot be honoured: `f` reaches itself `` / `needs a body, and an extern declaration has none` |
 | `@unchecked` | 函数 / 方法 | 该函数体不生成运行时检查 | `@unchecked applies to a function, not to a struct` / `not to a field` / `needs a body` / `appears twice` |
 | `@noCopy` | `struct` | 只能按 `ref` / `mut ref` 传 | `` `counter` is `@noCopy`: it may not be copied by value `` |
 | `@sharesStorage` | `struct` | 按值拷贝时两份共用存储（容器那一族）；编译器给警告 | `@sharesStorage goes on a struct` |
