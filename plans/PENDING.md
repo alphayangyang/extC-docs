@@ -6,17 +6,13 @@
 
 ## 一、并发正确性与所有权
 
-### 1.1 通道与快照的已知缺陷
+### 1.1 快照句柄没有所有权协议
 
-证据都在 `../extC_Compiler/`：
+现象：`extc_snap_release` 不防重入、不防复制；prelude 的 `snapshot<T>` 没有 `@noCopy` / `@drop`。复制句柄就是双 release，忘记 release 就是泄漏。见 [shared.c](../extC_Compiler/src/back/shared.c) 与 [prelude.extc](../extC_Compiler/stdlib/prelude.extc)。
 
-1. **eventfd 丢唤醒。** `extc_chan_send` 在锁内判定 `wasEmpty` 再加计数，`extc_chan_take` 在队空时却在锁外 drain。交错时后者清掉前者刚写的计数，fd 不再可读，等 fd 的循环不醒。见 [channels.c](../extC_Compiler/src/back/channels.c)。
-2. **exit 挂死。** `atexit` 注册的清理对仍有等待者的条件变量调用 `pthread_cond_destroy`。同文件。
-3. **快照句柄没有所有权协议。** `extc_snap_release` 不防重入、不防复制；prelude 的 `snapshot<T>` 没有 `@noCopy` / `@drop`。复制句柄就是双 release，忘记 release 就是泄漏。见 [shared.c](../extC_Compiler/src/back/shared.c) 与 [prelude.extc](../extC_Compiler/stdlib/prelude.extc)。
-4. **关闭后的 send 静默丢值。** `extc_chan_send` 在 `closed` 时直接返回 0，被 move 的值没有去处，调用方拿不到信号。这违反 [CORE](../design/CORE.md) 第 6 条"绝不静默错误"。
-5. **`--check-only` 与发射期口径可能不一致**（回收层与 `spawn` 门禁只在 codegen 判定）。这条先复核：找到两处判定，再决定补检查器还是改文档。
+选项：A 把它做成 Arc 协议——`clone` = retain、`@drop` = release、按值消耗即消费，前提是 1.2 的拷贝性传染推导；B 只在文档里约束，每个持有者手工 release。
 
-选项与建议：最小修补是 ④ 改 trap 或让 `send` 返回 `bool`、① 把计数维护与 drain 收进同一把锁、② 退出路径不清理仍有等待者的通道、③ 先靠文档约束。建议按风险拆两步——先 ④①②（约两天），再 1.2 与 ③（三到五天），把 snapshot 做成 Arc 协议（`clone` = retain、`@drop` = release、按值消耗即消费）。
+建议 A，依赖 1.2，约三到五天。
 
 ### 1.2 `@noCopy` 不沿组合传播
 
