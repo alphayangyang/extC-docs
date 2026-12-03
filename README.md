@@ -1,6 +1,6 @@
 # extC 文档
 
-> 状态：**索引** · 对应 extC 0.0.1-alpha · 最后核对 2026-11-23
+> 状态：**索引** · 对应 extC 0.0.2-alpha · 最后核对 2026-12-03
 
 extC 是一门编译到 C11 的系统语言：没有虚拟机、没有共享运行库，作用域 arena + 区域回收决定了大部分内存
 不用写释放代码。**这个仓库是 extC 唯一的文档来源**——现在有什么、怎么用、为什么这么设计、还差什么。
@@ -113,7 +113,7 @@ GitHub Actions 里由 `.github/workflows/docs.yml` 把编译器仓库 checkout �
 
 ## 版本与适用范围
 
-- 本项目的"现状"指 extC `0.0.1-alpha`（Linux x86_64 / WSL2）；alpha 阶段语义与 API 都可能变。平台覆盖与容器矩阵：见 [`tools/platform/README.md`](../../extC_Compiler/tools/platform/README.md)。
+- 本项目的"现状"指 extC `0.0.2-alpha`（Linux x86_64 / WSL2）；alpha 阶段语义与 API 都可能变。平台覆盖与容器矩阵：见 [`tools/platform/README.md`](../../extC_Compiler/tools/platform/README.md)。
 - 页面里的性能数字只在标注的口径下成立；要引数字，跑对应 `bench/` 或读 `devlog/analysis/` 的原始报告。
 - 页面状态块（`> 状态：…`）写的就是这篇的可用程度：**当前口径**（现在的事实）、**设计稿**（未实现）、
   **研究稿**（候选方案）、**计划**（待做）、**索引**（本页）。

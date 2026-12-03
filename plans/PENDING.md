@@ -46,12 +46,6 @@
 
 选项：A 投会议：执行裁剪 + 匿名仓 + artifact 附录；B 投期刊或 arXiv：期刊版就是自然形态；C 先挂 arXiv 占位，再决定。建议有明确会期选 A，否则 C。裁剪约两到三天。
 
-### 2.4 0.0.2-alpha 的发布时机
-
-现状：`VERSION` 是 `0.0.1-alpha`；[RELEASE.md](../extC_Compiler/RELEASE.md) 的硬判据（clean build、CI 绿）都满足；能力面已远超 0.0.1。发布动作：打 tag、changelog 汇总、更新平台表，约半天。另一个副作用：`GATE-BUDGET` 的冻结期是"到下个 minor"，发版才解锁新闸门。
-
-选项：A 现在就发：并发与所有权这一轮的三件（拷贝性沿组合传染、`@inline` 的递归判定、快照句柄的 `@noCopy` + 引用计数）都已进主线，[PENDING](PENDING.md) 里与并发有关的条目已经清空；B 先做多 OS 与 CORE 预算再发；C 攒到 0.1.0。建议 A。
-
-### 2.5 comptime 的两条尾巴
+### 2.4 comptime 的两条尾巴
 
 [TODO](TODO.md) 已记：判据 12 的 `--bundle` 发布形态推迟；`--comptime-allow=`、`--no-comptime-cache`、`EXTC_COMPTIME_*` 三套命名要不要收敛成一族选项。两条都不阻塞任何事，等下次动 comptime 时一起做。
