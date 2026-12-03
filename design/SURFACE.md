@@ -8,7 +8,7 @@
 
 1. **加一删一**。每加一个公开成员，必须在同一个域里指出一项被删掉、降级成 `@private` 或换掉的成员。删不掉就写理由：这是新的能力格，不是同一件事的第二种写法。
 2. **域外不加模块**。新模块必须归入某个域；域内模块数不设上限，域数保持二十。
-3. **三处同时成立**。`manual_surface.py` 的计数、`surface.md` 的透明清单、`manual_surface.py --worklist` 为 0。`check.sh` 的 manual 档守住后两者。
+3. **三处同时成立**。`manual_surface.py` 的计数、[surface.md](../extC_Compiler/docs/surface.md) 的透明清单、`manual_surface.py --worklist` 为 0。`check.sh` 的 manual 档守住后两者。
 
 ## 二、二十个域
 
@@ -189,7 +189,7 @@
 
 预算表里有一行"公开成员 664 → 300"，那个数没有依据：它来自一次模块去重（[TRIM](../plans/TRIM.md) 记着 20 个模块怎么数出来），不是覆盖度分析；现在的读数是 790 个公开成员、213 个内部成员。把 300 当硬门禁只有两种结果：把能力砍掉一半，或者在计数上做假（把 API 塞进 `@private`，让用户抄代码）。
 
-所以公开面**只对账，不设目标**：它必须与 `surface.md` 逐条对得上、`--worklist` 为 0；增长由"加一删一加域清单"约束。真正不可让步的是每个需求一个答案。
+所以公开面**只对账，不设目标**：它必须与 [surface.md](../extC_Compiler/docs/surface.md) 逐条对得上、`--worklist` 为 0；增长由"加一删一加域清单"约束。真正不可让步的是每个需求一个答案。
 
 ## 五、与其它文档
 
@@ -197,4 +197,4 @@
 - [LIBRARY-SHAPE](../plans/LIBRARY-SHAPE.md)：模块合并目标与命名规则。
 - [TRIM](../plans/TRIM.md)：体量数字的口径。
 - [language](../reference/language.md)、[stdlib](../reference/stdlib.md)：语义与逐 API 手册；本页不重复签名。
-- `surface.md`：内部成员的透明清单（生成的）。
+- [surface.md](../extC_Compiler/docs/surface.md)：内部成员的透明清单（生成的）。
