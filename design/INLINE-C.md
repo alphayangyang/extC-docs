@@ -1,6 +1,6 @@
 # 内联 C：标准库的叶子函数体
 
-> 状态：**已实现 · v1**（P0、P1、P2 完整；P3–P4 见"施工顺序"）。
+> 状态：**已实现 · v1**（P0、P1、P2、P3 完整；P4 见"施工顺序"）。
 
 一句话：签名、类型、effects、调用约定全由 extC 侧写，C 只填函数体；C 体只许出现在标准库里。
 
@@ -78,6 +78,9 @@ v1 的折中：加载器在 token 流里找并发词汇——`chan` 与 `shared`
 - 用通道或快照的程序：C 体段落里有整个运行期（队列、条件变量、引用计数、注册表），调用点调
   `extc_chanSend` / `extc_cellPublish` 这样的普通 C 函数。
 - 入口文件由驱动解析、不走加载器，所以它的 token 流被单独扫一遍（诊断丢弃，文件已经报过）。
+- 线程运行期的 C 体住在 `std::sys::thr`，触发词是 `spawn` 与 `nursery`。这两个是软关键字（从标识符的位置
+  认出来），所以扫的是后一个 token：`spawn` 后面跟函数名或 `{`、`nursery` 后面跟 `{` 才算。于是
+  `child::spawn(...)`（后面是 `(`）不会把线程运行期拖进一个只起进程的程序。
 - 发射器还有一道自检：`exChanCall` / `exCellCall` 发现模块里没有对应的 C 体时，报
   `the channel runtime module was not loaded; this is an extc bug, please report`，而不是悄悄生成
   一个调用不到的函数。
@@ -137,9 +140,17 @@ v1 的折中：加载器在 token 流里找并发词汇——`chan` 与 `shared`
   生成 C 里不再有那两段字符串。闸门为此从"每段正文一个 TU"改成"一个文件一个 TU"，因为正文之间会
   互调。搬完直接进 TSan 与 ASan 的覆盖面：`tests/threads` 56 项、TSan 29 例、带 C 体的生成 C 过
   `-Wall -Wextra -Werror`、32 个不碰并发的样例生成 C 与搬之前逐字节相同。
-- **P3 线程（有条件）**：`threads.c` 的 `setjmp` / `longjmp` 入口与 arena 拼接受跳转形状限制；能搬的搬，
-  不能搬的留字符串，并在清单里记 reason 与 test。
+- **P3 线程（完成）**：新模块 `stdlib/std/sys/thr.extc`（66 行）收四个叶子函数——`thrDieTask`（陷阱钩子
+  从这里 `longjmp` 回任务入口）、`thrLiveEnter` / `thrLiveLeave`（活任务计数的原子加与减，超限走
+  `EXTC_C_TRAP`）、`thrStackFloor`（`pthread_getattr_np` 取栈底再加余量）。前两个参数改成显式的
+  `floorOut: ref u64` 与 `margin: i64`，正文就只依赖 `pthread.h`：闸门把前言当独立 TU 编时不必看见
+  `extc_arena` 与 `ExtcThread`。留下的仍是字符串：任务入口（`setjmp` / `longjmp` 的形状）、
+  `extc_thr_spawn`（`pthread_create` 收函数指针）、`extc_thr_join`、三个 `extc_nursery_` 函数与
+  `extc_thrArenaMerge`（参数是 `ExtcThread *`、`ExtcNursery *`、`extc_arena *`，C 体签名还表达不了）。
+  `threads.c` 从 253 行变 252 行：搬走了 4 个函数的定义，留下的是类型、入口与队列管理。
 - **P4 平台缝**：把 OS 差异（eventfd、`pthread_getattr_np`、ioctl）收进 C 体站点，为第二个 OS 铺路。
+  eventfd（P1）、ioctl（P0）与 `pthread_getattr_np`（P3）都已是 C 体，剩下的是把"哪些 OS 差异在 C 体、
+  哪些还在字符串"记成台账并对账。
 
 ## 行数账
 
@@ -147,11 +158,15 @@ P2 实测：删掉 `channels.c`（176 行）、`shared.c`（219 行）与两个�
 （签名、注释、理由都在里面）；整轮改动 +644 / −527，净额接近打平。换到的是可检查性：`-Wextra -Werror`、
 TSan/ASan 的源码级报告、每站点一个 reason 与 test。
 
+P3 实测：`thr.extc` 66 行、`threads.c` 253 → 252 行。线程运行期的净额几乎打平，收益仍是那四条：
+被 `-Werror` 编过、被 TSan 指到源码行、每个站点有 reason 与 test、以及"活任务上限"这类策略从字符串
+里的 `fprintf` 变成能被夹具 exact 匹配的 `EXTC_C_TRAP`。
+
 ## 选型（已定）
 
 1. **拼写**：`inline_c { ... }`，不是 `c { ... }`——单字母太容易与标识符混。
 2. **清单格式**：一行一站的 TSV（`stdlib/inline-c.tsv`），闸门机械核对。
-3. **P3 停点**：`threads.c` 的跳转入口与 arena 拼接先留字符串，按 P4 平台缝时一起重写。
+3. **P3 停点**：`threads.c` 的跳转入口、`pthread_create` 的调用点、arena 拼接留字符串；策略与 OS 取数搬 C 体。
 4. **C 层归属**：C 体跟随它所在的 stdlib 模块（`sys/term`、`std/sys/io` 等），签名与体同源。
 5. **`@export`**：不能——C 体的边界在标准库内部。
 
@@ -165,8 +180,9 @@ TSan/ASan 的源码级报告、每站点一个 reason 与 test。
 
 ## 判据
 
-1. 未搬迁站点的生成 C 逐字节不变：P0 只改了 `std::sys::term` 一个站点，P1 只对含 `chan` 的
-   单元装入运行期模块；其余单元的发射路径没有分支（32 个样例逐字节相同）。
+1. 未搬迁站点的生成 C 逐字节不变：P0 只改了 `std::sys::term` 一个站点，P1 起运行期模块按词表装入，
+   P3 又加了 `spawn` / `nursery` 两个词；其余单元的发射路径没有分支（32 个样例在 P1、P2、P3 各比过一次，
+   全部逐字节相同）。
 2. 每个 C 体单独过 `gcc` 与 `clang` 的 `-Wall -Wextra -Werror -fsyntax-only`（闸门对每段正文都跑）。
 3. 标准库里没有清单外的块；清单没有孤儿行；`--dump-c-bodies` 与清单一一对应。
 4. 提交档墙钟增量不超过 2 秒（闸门 0.08 秒、夹具套件 5 秒）。
@@ -187,9 +203,10 @@ TSan/ASan 的源码级报告、每站点一个 reason 与 test。
 9. 闸门：`tools/check_inline_c.py`、`stdlib/inline-c.tsv` 与三种注入反证。
 10. 生成物：`--dump-c-bodies` 由发射器实现（只有它知道类型的 C 拼写）。
 11. 文档：手册"内联 C"章、特性总表一行、本稿。
-12. 加载器：`std::sys::rt` 的按需装入（token 词表、入口文件单独扫、诊断丢弃）。
+12. 加载器：`std::sys::rt` 与 `std::sys::thr` 的按需装入（token 词表、入口文件单独扫、诊断丢弃）。
 
 ## 与并发的交汇
 
-P2 搬完以后，通道与快照的每个站点都能被 TSan 的源码级报告指到具体函数，并发运行期的缺陷
-可以直接在可读的 C 里改，而不用在 `bufPuts` 的字符串字面量里改。
+P2 与 P3 搬完以后，通道、快照与线程运行期的策略点都能被 TSan 的源码级报告指到具体函数，并发
+运行期的缺陷可以直接在可读的 C 里改，而不用在 `bufPuts` 的字符串字面量里改。留下的字符串都是
+跳转形状与类型搬运，改它们的动机是布局不是策略。
