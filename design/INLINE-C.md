@@ -1,6 +1,6 @@
 # 内联 C：标准库的叶子函数体
 
-> 状态：**已实现 · v1**（P0、P1 完整；P2–P4 见"施工顺序"）。
+> 状态：**已实现 · v1**（P0、P1、P2 完整；P3–P4 见"施工顺序"）。
 
 一句话：签名、类型、effects、调用约定全由 extC 侧写，C 只填函数体；C 体只许出现在标准库里。
 
@@ -9,7 +9,8 @@
 运行期里有几段 C 是拼进产物里的字符串：线程入口、通道、快照、eventfd、终端与 ioctl 垫片。这些字符串
 编译器看不见——类型检查、`-Wextra`、TSan 的源码级报告都到不了，审查要逐行读 `bufPuts`。内联 C 把同一
 段 C 变成"extC 函数 + C 体"：调用点仍是普通 extC 调用（类型、effects、逃逸、`@drop` 全在 extC 侧），
-函数体是可读的 C，能被闸门统一检查。收益不是行数，是每一段 C 都有一个 reason 与一个 test。
+函数体是可读的 C，能被闸门统一检查。收益不是行数，是每一段 C 都有一个 reason 与一个 test：P2 之后
+通道与快照的全部运行期（队列、条件变量、eventfd、引用计数、注册表）都住在一个普通的 `.extc` 文件里。
 
 ## 形态
 
@@ -56,8 +57,12 @@ inline_c {
 - `i8`–`i64` / `u8`–`u64` → `int8_t`–`int64_t` / `uint8_t`–`uint64_t`；`bool` → `bool`；
   `f32` / `f64` → `float` / `double`。
 - `ref T` → `T *`。`ref u8` 只是地址，长度必须另给一个参数。
-- `slice<T>` → 两个参数 `T *<名字>_data, int64_t <名字>_len`，不是按值结构体：C 体也作为独立 TU
-  编译，命名不了生成的 `slice_<T>`。`buf<T>` 在 v1 不进签名（它的存储语义要先定）。
+- 运行期句柄：`chan<T>` → `ExtcChan *`、`shared<T>` → `ExtcCell *`、`snapshot<T>` → `ExtcSnap *`，
+  `ref snapshot<T>` → `ExtcSnap * *`；元素类型只决定分配时的大小，不参与签名。这些结构体由 `rt.extc`
+  的文件级前言自己 `typedef`（C11 允许同名同类型的重复 typedef），运行期文本不再自带一份。
+- `-> void` 可以写在签名里；C 体发 `static inline void`。
+- `slice<T>` → 两个参数 `T *<名字>_data, int64_t <名字>_len`，不是按值结构体：C 体命名不了生成的
+  `slice_<T>`。`buf<T>` 在 v1 不进签名（它的存储语义要先定）。
 - struct 按值暂不支持：C 体段落发在类型定义之前，原型里还写不出生成的结构体名。带
   `@drop` / `@value` / `@noCopy` 的类型无论参数还是返回都不进签名。
 
@@ -65,15 +70,17 @@ inline_c {
 
 运行期文本按单元需求发射（有用到通道才发通道那张表），但 C 体属于一个模块，模块在加载期就要定。
 两者对不上时，总是装会让每个单线程程序的生成 C 都带上并发运行期，按需装又得先知道程序用了什么。
-v1 的折中：加载器在 token 流里找并发词汇（`chan` 不能重定义，命中就是真用过；字符串与注释不是
-标识符，触发不了），只有命中才装 `std::sys::rt`。于是：
+v1 的折中：加载器在 token 流里找并发词汇——`chan` 与 `shared` 不能重定义，裸词命中就是真用过；
+`snapshot` 也是 `string` / `vector` 的方法名，所以只认紧跟着 `<` 的那种写法。字符串与注释不是标识符，
+触发不了。只有命中才装 `std::sys::rt`。于是：
 
-- 单线程程序，以及只 `spawn` 不用通道的程序：生成 C 与搬之前逐字节相同。
-- 用通道的程序：C 体段落里有那两个辅助函数，通道运行期文本调 `extc_eventfdRaise` /
-  `extc_eventfdDrain`，不再自带一份。
+- 单线程程序，以及只 `spawn` 不用通道与快照的程序：生成 C 与搬之前逐字节相同。
+- 用通道或快照的程序：C 体段落里有整个运行期（队列、条件变量、引用计数、注册表），调用点调
+  `extc_chanSend` / `extc_cellPublish` 这样的普通 C 函数。
 - 入口文件由驱动解析、不走加载器，所以它的 token 流被单独扫一遍（诊断丢弃，文件已经报过）。
-
-P2 之后词汇表会扩到通道与快照两张运行期文本各自的触发词；这一步只是让按需这件事有位置可放。
+- 发射器还有一道自检：`exChanCall` / `exCellCall` 发现模块里没有对应的 C 体时，报
+  `the channel runtime module was not loaded; this is an extc bug, please report`，而不是悄悄生成
+  一个调用不到的函数。
 
 ## effects
 
@@ -91,9 +98,12 @@ P2 之后词汇表会扩到通道与快照两张运行期文本各自的触发�
   于是 C 体之间可以互调，运行期文本也可以调 C 体。参数带 `__extc_c_unused`——签名由 extC 侧定，
   C 体允许忽略某个参数，`-Wextra` 不再报。
 - 定义前发 `#line`，于是 `EXTC_C_TRAP("...")` 的 `__FILE__` / `__LINE__` 指向 .extC 源文件的行；
-  它走与 `extc_die` 相同的路径。C 体里不许 `abort` / `exit` / `longjmp`，也不直接 `malloc` / `free`。
+  它走与 `extc_die` 相同的路径。
 - `#define EXTC_C_TRAP` 只在真的有 C 体提到它时才发：宏文本会点名 `extc_trapMsg`，无条件的 `#define`
   会把整条 trap 路径拉进从不 trap 的程序。
+- C 体可以自己 `malloc` / `free`：运行期对象（队列槽位、快照的数组）的存储不属于 extC 的 arena，
+  它们的生命周期由引用计数与注册表管，`@drop` 管不到。禁止的仍是绕过 trap 的退出路径（`abort` /
+  `exit` / `longjmp`）。
 
 ## 闸门
 
@@ -104,8 +114,10 @@ P2 之后词汇表会扩到通道与快照两张运行期文本各自的触发�
   的形状（`##### body <路径>:<行> <function|prologue> <名字> <签名字节> <正文字节>`），于是正文里出现
   换行、花括号、甚至另一个头行都不影响解析。
 - 文本预算：每个 C 体不超过 200 行，全库合计不超过 1500 行；超了先删一个答案，不加预算。
-- 每个函数体抽成独立 TU（同文件的文件级前言一并带上），`gcc` 与 `clang` 各一遍
-  `-std=c11 -Wall -Wextra -Werror -fsyntax-only` 必须过。
+- 同一个文件的全部正文合成一个 TU（文件级前言 + 所有签名当原型 + 逐段定义），`gcc` 与 `clang` 各一遍
+  `-std=c11 -Wall -Wextra -Werror -fsyntax-only` 必须过。同文件一次编译是因为正文之间会互调（通道的
+  发送路径要调扩容与"内存没了"）；TU 末尾发一个点到每段函数的 `__extc_gate_touch`，免得 clang 的
+  `-Wunused-function` 替兄弟关系背锅。
 - 注入反证：加一个未登记的块、把清单的 reason 清空、写一个触发 `-Werror` 的体，闸门都必须红。
 
 ## 施工顺序
@@ -118,16 +130,22 @@ P2 之后词汇表会扩到通道与快照两张运行期文本各自的触发�
   `eventfdRaise` / `eventfdDrain`（`effects noeffects`，`<sys/eventfd.h>` 是那个模块的文件级
   前言）；队列与条件变量仍在字符串里。搬完多出一件事：C 体要在 `m->funcs` 里，所以那个模块
   必须在加载期就装入——见下节"运行期模块按需装入"。
-- **P2 通道与快照**：`channels.c` / `shared.c` 的队列、条件变量、引用计数搬成 C 体；搬完直接进 TSan 与
-  ASan 的覆盖面。
+- **P2 通道与快照（完成）**：`src/back/channels.c` 与 `src/back/shared.c` 整份搬进 `stdlib/std/sys/rt.extc`
+  ——队列、条件变量、eventfd 的抬起与落下、引用计数、注册表、越界与"读已归还的快照"两条 trap，
+  一共 29 个 C 体。发射器一方只留调用点（`extc_chanSend` / `extc_chanTake` / `extc_cellPublish` /
+  `extc_snapReleaseEx` 等 camelCase 名字）与一条"运行期没装"的自检；两个 `.c` 文件与它们的头文件删除，
+  生成 C 里不再有那两段字符串。闸门为此从"每段正文一个 TU"改成"一个文件一个 TU"，因为正文之间会
+  互调。搬完直接进 TSan 与 ASan 的覆盖面：`tests/threads` 56 项、TSan 29 例、带 C 体的生成 C 过
+  `-Wall -Wextra -Werror`、32 个不碰并发的样例生成 C 与搬之前逐字节相同。
 - **P3 线程（有条件）**：`threads.c` 的 `setjmp` / `longjmp` 入口与 arena 拼接受跳转形状限制；能搬的搬，
   不能搬的留字符串，并在清单里记 reason 与 test。
 - **P4 平台缝**：把 OS 差异（eventfd、`pthread_getattr_np`、ioctl）收进 C 体站点，为第二个 OS 铺路。
 
 ## 行数账
 
-搬 `channels` / `shared` / 一部分 `threads` 的 C 文本约 590 行；换成 extC 侧签名与调用点约增 560 行，净额
-接近打平。换到的是可检查性：`-Wextra -Werror`、TSan/ASan 的源码级报告、每站点一个 reason 与 test。
+P2 实测：删掉 `channels.c`（176 行）、`shared.c`（219 行）与两个头（50 行），`rt.extc` 长出约 450 行
+（签名、注释、理由都在里面）；整轮改动 +644 / −527，净额接近打平。换到的是可检查性：`-Wextra -Werror`、
+TSan/ASan 的源码级报告、每站点一个 reason 与 test。
 
 ## 选型（已定）
 
