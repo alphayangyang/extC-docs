@@ -1239,6 +1239,44 @@ fn main() -> i32 {
 `@overwrite var n = new T`：让每轮循环**复用同一块存储**（活到本帧，不是块），
 初始式必须恰好是 `new`，且绑定必须是 `var`。
 
+#### 什么值可以按值复制
+
+`var b = a`、按值形参、`return`、把值存进字段 —— 这些都是拷贝点，编译器逐个判定：
+一份值要么**可拷贝**（复制字节就是两份独立的值），要么**有所有者**（复制字节会让两个名字
+指向同一块存储，于是双方各自还一次）。
+
+能不能拷贝沿组合传染：**字段、数组元素、枚举载荷里只要有一处不可拷贝，整个聚合体就不可拷贝**。
+判定按顺序落到第一个命中的：
+
+| 到达的类型 | 结论 |
+|---|---|
+| `@noCopy` 的 struct | 不可拷贝 |
+| 带 `@drop` 钩子的 struct（`@value` 类型都带） | 不可拷贝；`@value` 只在**自己的顶层**有例外 —— 它的独立副本由 `clone()` 造 |
+| 引用 `ref` / `mut ref` / `?ref`、视图 `slice<T>`、`dyn` | 可拷贝（拷过去的是指针，存储不跟着走） |
+| 数组 | 看元素 |
+| 枚举 | 看每个变体的载荷 |
+| 其它 struct | 看每个字段（泛型按实例化后的实参看） |
+
+所以 `struct holder { v: vector<i64>, tag: i64 }` 自己没标任何注解，`var b = o` 仍然是**转移**
+而不是拷贝 —— `o` 之后不能再读，因为 `v` 已经拥有存储了。要一份独立副本，得在这个聚合体上
+自己写 `clone()` 并标 `@value`。诊断会点出拦下来的内层类型：
+
+```
+error: `holder` may not be copied by value: it holds `vector::vector`, which is `@noCopy`
+```
+
+`@value` 字段的**读取**是唯一"看起来像拷贝、也真的是拷贝"的地方：`var t = o.text`
+（`text: string`）走 `clone()`、两份独立，所以合法；但把外层 `o` 整个按值复制仍被上面那条
+拦下 —— 编译器不知道该怎么为外层聚合体拼一个 `clone()`。
+
+`match` 的载荷绑定是**只读别名**，不是拷贝点：`some(v) =>` 里 `v` 与被打的值共用同一块存储，
+读它、调它的方法、用 `ref` 借出去都行，但 `var b = v`、或把 `v` 按值传出去会被拒：
+
+```
+error: `vector::vector` is a read-only `match` alias: it cannot be moved or copied out of the arm
+```
+
+
 ### 8.2 两个动态数组：`vector<T>`、`buf<T>`
 
 | | `vector<T>`（`std::data::vector`） | `buf<T>`（`std::data::buf`） |
@@ -1537,7 +1575,7 @@ fn main() -> i32 {
 | `@private` | 顶层声明；`struct` 的字段或方法 | 跨模块不可见 | `@private does not apply to this declaration` / `appears twice` |
 | `@inline` | 函数 / 方法 | 调用必须内联；**自己处在调用环上不行**（互递归也算；它调用的函数递归不牵连它） | `` `@inline` cannot be honoured: `f` reaches itself `` / `needs a body, and an extern declaration has none` |
 | `@unchecked` | 函数 / 方法 | 该函数体不生成运行时检查 | `@unchecked applies to a function, not to a struct` / `not to a field` / `needs a body` / `appears twice` |
-| `@noCopy` | `struct` | 只能按 `ref` / `mut ref` 传 | `` `counter` is `@noCopy`: it may not be copied by value `` |
+| `@noCopy` | `struct` | 只能按 `ref` / `mut ref` 传；含它的聚合体同样不可按值复制（见 8.1） | `` `counter` is `@noCopy`: it may not be copied by value `` |
 | `@sharesStorage` | `struct` | 按值拷贝时两份共用存储（容器那一族）；编译器给警告 | `@sharesStorage goes on a struct` |
 | `@frozen` | `struct` | 布局就是 C 的布局，是按值过 `extern!` 边界的门票 | `@frozen goes on a struct` / `appears twice` |
 | `@export` | **自由函数** | 生成 C 可见符号（非 `static`），C 可以直接调 | `@export goes on a function`（方法 / 泛型 / 协程 / `extern!` / 结构体 / 枚举 / 全局都拒） |
