@@ -22,10 +22,14 @@ B Windows 先做（LLP64、ioctl、路径语义都要另写一层）；C 维持 
 
 ### 2.1 论文出口：会议还是期刊
 
-现状：`../extC_Compiler/paper/` 有三入口——SIGPLAN 12 页会议版、acmsmall 期刊版（38 页）、具名版；[SUBMISSION.md](../extC_Compiler/paper/SUBMISSION.md) 有页数账与 12 页裁剪方案（实现章约 −2.5 页、证明进附录 −2、roofline 推导 −1、四张表进附录 −2、设计章 −1.5、相关工作 −1）。匿名仓与 DOI 还没挂。
+现状：编译器仓 `paper/` 是首版（SIGPLAN 版、acmsmall 期刊版、具名版三个入口，
+[SUBMISSION.md](../extC_Compiler/paper/SUBMISSION.md) 有页数账与 12 页裁剪方案）；`paper/v2/` 是重写稿，
+按“编译期回答内存、停顿、线程归属三个问题”统一叙事，新增并发与构建期求值两章，期刊版 53 页、SIGPLAN 版 36 页、
+artifact 附录 3 页，四个 PDF 都是 0 warning。首版的页数账对着首版的章节；重写稿要投会议仍需从 36 页裁到 12 页，
+裁剪对象换成新两章的实验节。匿名仓与 DOI 还没挂。
 
-选项：A 投会议：执行裁剪 + 匿名仓 + artifact 附录；B 投期刊或 arXiv：期刊版就是自然形态；C 先挂 arXiv 占位，再决定。建议有明确会期选 A，否则 C。裁剪约两到三天。
-
+选项：A 投会议：拿重写稿做裁剪 + 匿名仓 + artifact 附录；B 投期刊或 arXiv：重写稿的期刊版就是自然形态；
+C 先挂 arXiv 占位，再决定。建议 B 或 C——重写稿按期刊长文组织，砍到 12 页会丢掉两组新实验。
 ### 2.2 comptime 的尾巴
 
 [TODO](TODO.md) 已记：判据 2 的 `f(match …)`、判据 7 的写构建目录内部不可达；`--comptime-allow=`、`--comptime-cache=`、`EXTC_COMPTIME_*` 三套命名要不要收敛成一族选项。都不阻塞任何事，等下次动 comptime 时一起做。
