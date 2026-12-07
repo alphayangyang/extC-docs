@@ -146,6 +146,14 @@ fn load(path: slice<u8>) -> result<config, err> {
 完整例子：[`examples/gomoku.extc`](../../extC_Compiler/examples/gomoku.extc)（对局程序，棋盘内联）与
 [`examples/gomoku-board.extc`](../../extC_Compiler/examples/gomoku-board.extc)（纯棋盘对象）。
 
+### 三种循环怎么选
+
+- **遍历就写 `for x in 容器`**。数组、`slice`、`vector`、`string`、自定义 `next-value` 都吃这一种；元素是拷贝，改不回去，正好逼你决定要不要写回。
+- **状态机写 `while`**。条件是一个 `bool` 表达式，退出靠条件翻转，不在循环头里塞三件事。
+- **C 风格 `for (init; cond; step)` 是等价语法糖**。parser 把它脱糖成一条 `var` 加一个 `while`，`continue` 会跳到 step。init 只能写一条 `var` 声明；想同时初始化两个变量，就在循环外声明，或改用 `for-in`。
+
+一句话：默认 `for-in`，需要“先做一次、再判断”就用 `while`；只有循环变量必须在 init 里绑定、且只绑一个名字时，才写 C 风格。
+
 ## 8. 命名与写法：一个概念一个拼写
 
 **大小写表**（`tools/check_naming.py` 会机械核对，越界即红）：

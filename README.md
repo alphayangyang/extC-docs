@@ -15,6 +15,7 @@ extC 是一门编译到 C11 的系统语言：没有虚拟机、没有共享运�
 |---|---|
 | 第一次听说 extC | [项目一句话](guide/getting-started.md) · 编译器仓库的 `README.zh.md` |
 | 要写 extC 程序 | [上手](guide/getting-started.md) → [语言现状](reference/language.md) → [标准库](reference/stdlib.md) |
+| 要从零学 extC | [语言手册](guide/manual.md)：从第一个程序到并发，每章有例子、常见错误与练习 |
 | 关心内存/回收 | [内存回收（通俗版）](guide/memory-model.md) → [回收机制](design/RECLAMATION.md) |
 | 要调 C 或用 C 调 extC | [模块与 C 互操作](reference/modules-cabi.md) |
 | 要让编辑器认识它 | [编辑器支持](guide/editor.md) |
@@ -31,6 +32,7 @@ extC 是一门编译到 C11 的系统语言：没有虚拟机、没有共享运�
 | 页面 | 内容 |
 |---|---|
 | [上手](guide/getting-started.md) | 依赖 · 构建 · 编译器全部选项 · 验收怎么跑 |
+| [语言手册](guide/manual.md) | 从第一个程序到并发：15 章 + 错误索引 + 多语言对照，任务导向 |
 | [内存回收](guide/memory-model.md) | 通俗讲法：作用域是地基、回收器兜什么、停顿与代价 |
 | [编译器内部结构](guide/internals.md) | 流水线 · 分层 · 闸门体系 · 构建产物 |
 | [编辑器支持](guide/editor.md) | VS Code 扩展：诊断/符号/悬停/补全，连不通怎么查 |
