@@ -13,7 +13,7 @@
 [INLINE-C](../design/INLINE-C.md)），13 行里 3 行是标准库 C 体、10 行还在发射字符串里。跨 OS 剩下的是搬那
 10 行、给入口一条 `extc_program_main` 缝，以及把矩阵扩成第二套 runner。制约集中在发射字符串一侧：
 回收运行期的 `mmap` 与 `madvise`、协程的 socket 与 epoll 后端、并行池、以及线程运行期的跳转入口。
-矩阵本身见 [tools/platform/README.md](../extC_Compiler/tools/platform/README.md)。
+矩阵本身见 [tools/platform/README.md](../../extC_Compiler/tools/platform/README.md)。
 
 选项：A macOS 先做（POSIX 近，`eventfd` 换成 pipe 或 kqueue，正好检验并发运行时的可移植性）；
 B Windows 先做（LLP64、ioctl、路径语义都要另写一层）；C 维持 Linux-only 一段时间。建议 A，约一到两周含 CI runner。
@@ -23,7 +23,7 @@ B Windows 先做（LLP64、ioctl、路径语义都要另写一层）；C 维持 
 ### 2.1 论文出口：会议还是期刊
 
 现状：编译器仓 `paper/` 是首版（SIGPLAN 版、acmsmall 期刊版、具名版三个入口，
-[SUBMISSION.md](../extC_Compiler/paper/SUBMISSION.md) 有页数账）；`paper/v2/` 是重写稿，现在只讲一件事——编译期回答
+[SUBMISSION.md](../../extC_Compiler/paper/SUBMISSION.md) 有页数账）；`paper/v2/` 是重写稿，现在只讲一件事——编译期回答
 “内存能用多少、停顿能多长”，所有权与构建期求值退成同一套纪律在并发与 C 边界上的两个端点，构建期求值章移进附录。
 期刊版 56 页、SIGPLAN 版 38 页、artifact 附录 3 页，四个 PDF 都是 0 warning；12 页会议版已经做出
 （`paper/v2/conf/` 九段浓缩正文，`main-conf.pdf` 正文 12 页、参考文献起第 13 页，同样 0 warning）。评测有一个语料之外的真实应用

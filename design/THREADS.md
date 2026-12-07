@@ -186,12 +186,12 @@ fn handler(jobs: chan<tcp::Conn>, cfg: slice<Config>) -> i64 {
 | R1 | `spawn` 目标必须线程安全（`Thread=0`，传递） | `spawn target has thread effects` |
 | R2 | `mut ref`/`mut slice` 不能跨任务 | `cannot lend a mutable view to a task` |
 | R3 | 只读外借在 nursery 内冻结（父不能写/增长/搬走/`drop`） | cannot write through \<name\>: it is lent to a nursery |
-| R4 | 线程之间不共享模块级 `var` | `module-level variable is shared across threads` |
+| R4 | 任务体只碰自己的参数与局部，不共享模块级 `var` | `this function cannot run on a task: it names something that is neither a parameter nor a local of the worker` |
 | R5 | `send` 是移动，源随后不可用 | `use of moved value` |
 | R6 | `task` 句柄不可离开它的 nursery | `task handle escapes its nursery` |
-| R7 | 通道元素必须是可搬类型 | `this type cannot cross a channel` |
-| R8 | 协程句柄、`ref`、`loop` 不可跨任务 | `this type cannot cross a thread` |
-| R9 | 任务数有上限（默认 256），超了运行期 trap | `too many live tasks (limit 256)` |
+| R7 | 通道元素必须是自包含的拥有值 | `` `slice<i64>` cannot cross a channel `` |
+| R8 | 按值传递的值必须自包含；只读 `ref`/视图可以跨（同时冻结父），`mut ref` 不行；`task`/`snapshot`/协程/`loop` 句柄不行 | `` `slice<i64>` cannot cross a thread `` |
+| R9 | 任务数有上限（默认 256），超了运行期 trap | `trap: too many live tasks (the limit is 256)` |
 
 **R7/R8 的通行证是 `@owning`**：结构体标上它，等于作者签名「这个值带的每个指针都指向它自己
 拥有的存储，`@drop` 把那片交还」，于是整个值可以搬过通道、搬给任务；检查器仍然继续查**存储

@@ -159,8 +159,8 @@ staged compilation，六步：
 | 网络 / 时间 / 随机 / 环境变量 / 外部进程 | trap | 报错里列出 `--comptime-allow=…`；放行即**禁用缓存** |
 | `extern!` 调用 | 允许但不可记账 | 标准库之外的 `extern!` 是黑盒：结果不缓存 + 警告 `comptime code calls %s; result is not cached`；标准库自己的 `extern!` 是插桩过的运行期边界（文件、时钟、环境都经它登记或 trap），可以缓存 |
 
-读的登记点只有 stdlib 的文件入口：`std::fs::openRead` 等最终落到运行期垫片（[fs.extc](../extC_Compiler/stdlib/std/fs.extc)、
-[coroutine.c](../extC_Compiler/src/back/coroutine.c) 里的文件打开函数）。comptime 模式下这些垫片把
+读的登记点只有 stdlib 的文件入口：`std::fs::openRead` 等最终落到运行期垫片（[fs.extc](../../extC_Compiler/stdlib/std/fs.extc)、
+[coroutine.c](../../extC_Compiler/src/back/coroutine.c) 里的文件打开函数）。comptime 模式下这些垫片把
 `路径 + sha256 + 大小` 追加进清单；编译器把清单变成依赖列表，文件一变就重算。清单同时是产物的
 溯源记录：哪个版本的数据进了这次构建，一眼能查。
 

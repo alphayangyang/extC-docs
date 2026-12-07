@@ -103,12 +103,14 @@ extc -o hello.c hello.extc         # 只写生成的 C
 **练习**：
 
 1. 让程序打印两行，第二行是你的名字。
-2. 写一个返回 7 的 `main`，跑完用 `echo $?` 确认退出码是 7。仓库里的 [hello.extc](../../../extC_Compiler/examples/hello.extc) 是最短的起点。
+2. 写一个返回 7 的 `main`，跑完用 `echo $?` 确认退出码是 7。仓库里的 [hello.extc](../../extC_Compiler/examples/hello.extc) 是最短的起点。
+
+把返回码写成字符串会被拒：
 
 <!-- must-fail -->
 ```extc
 fn main() -> i32 {
-    return 7
+    return "7"
 }
 ```
 
@@ -367,7 +369,7 @@ done
 **练习**：
 
 1. 用 C 风格 `for` 打印 0 到 9，遇到 7 就 `break`。
-2. 给 `shape` 加一个 `triangle(f64, f64)` 变体，同步改 `area` 与两处 `match`，让编译器帮你找漏掉的臂。仓库里的 [match.extc](../../../extC_Compiler/examples/match.extc) 与 [for-loops.extc](../../../extC_Compiler/examples/for-loops.extc) 可以对照。
+2. 给 `shape` 加一个 `triangle(f64, f64)` 变体，同步改 `area` 与两处 `match`，让编译器帮你找漏掉的臂。仓库里的 [match.extc](../../extC_Compiler/examples/match.extc) 与 [for-loops.extc](../../extC_Compiler/examples/for-loops.extc) 可以对照。
 
 **延伸阅读**：语句、`match` 的两种形态、`for` 的四种写法见[语言现状](../reference/language.md)的『语句与表达式』；什么时候枚举比 `if` 链好，见[风格指南](../guide/style.md)的『状态用枚举』。
 
@@ -375,13 +377,10 @@ done
 
 **目标**：把代码拆成两个文件，知道哪些名字能裸用、哪些要带模块前缀。
 
-一个文件一个模块，模块名默认取文件名（不含扩展名）。顶层声明默认公开，`@private` 让名字只在本模块可见。下面两个文件放在同一目录：
+一个文件一个模块，模块名默认取文件名（不含扩展名）。顶层声明默认公开，`@private` 让名字只在本模块可见。下面两个文件放在同一目录（以 `// file:` 分行，闸门会拆成两个文件编译并运行）：
 
-```text
-util.extc
-```
-
-```text
+```extc-multi
+// file: util.extc
 fn double(x: i64) -> i64 {
     return x * 2
 }
@@ -389,13 +388,8 @@ fn double(x: i64) -> i64 {
 @private fn secret() -> i64 {
     return 99
 }
-```
 
-```text
-main.extc
-```
-
-```text
+// file: main.extc
 use std::io
 use util::{double}
 
@@ -453,7 +447,7 @@ len=2
 **练习**：
 
 1. 在 `util.extc` 加 `fn triple(x: i64) -> i64`，在 `main.extc` 里分别用 `use util` 加限定名、`use util::{triple}` 加裸名各调一次。
-2. 把 `util.extc` 移到子目录 `lib/`，用 `extc --run -I lib main.extc` 跑通。仓库里的 [gomoku 例子](../../../extC_Compiler/examples/gomoku) 是多文件组织的现成参考。
+2. 把 `util.extc` 移到子目录 `lib/`，用 `extc --run -I lib main.extc` 跑通。仓库里的 [gomoku 例子](../../extC_Compiler/examples/gomoku) 是多文件组织的现成参考。
 
 **延伸阅读**：导入语法、再导出、同名冲突与 `@ext` 见[模块与 C 互操作](../reference/modules-cabi.md)的『模块系统』。
 
@@ -559,7 +553,7 @@ n=5
 **练习**：
 
 1. 给 `point` 加 `fn scale(self: mut ref point, k: i64)`，把两个坐标同乘 `k`，打印结果。
-2. 写一个 `struct counter { n: i64 }`，加 `bump(self: mut ref counter)` 与 `value(self: ref counter) -> i64`，循环调 5 次。仓库里的 [structs.extc](../../../extC_Compiler/examples/structs.extc) 有更多构造写法。
+2. 写一个 `struct counter { n: i64 }`，加 `bump(self: mut ref counter)` 与 `value(self: ref counter) -> i64`，循环调 5 次。仓库里的 [structs.extc](../../extC_Compiler/examples/structs.extc) 有更多构造写法。
 
 **延伸阅读**：结构体、方法与可见性规则见[语言现状](../reference/language.md)的『类型』与『变量与可变性』；构造习惯见[风格指南](../guide/style.md)的『构造』一节。
 
@@ -634,7 +628,7 @@ trap: invariant broken
 **练习**：
 
 1. 给 `parse` 加一条规则：字符串以 `-` 开头时返回 `failure("negative")`；在 `main` 里用 `match` 分别打印成功值与错误。
-2. 写 `fn half(n: i64) -> ?i64`，偶数返回 `some(n / 2)`，奇数返回 `none`；用 `while let` 反复折半直到 `none`。仓库里的 [option-result.extc](../../../extC_Compiler/examples/option-result.extc) 与 [payload-enum.extc](../../../extC_Compiler/examples/payload-enum.extc) 可以直接对照。
+2. 写 `fn half(n: i64) -> ?i64`，偶数返回 `some(n / 2)`，奇数返回 `none`；用 `while let` 反复折半直到 `none`。仓库里的 [option-result.extc](../../extC_Compiler/examples/option-result.extc) 与 [payload-enum.extc](../../extC_Compiler/examples/payload-enum.extc) 可以直接对照。
 
 **延伸阅读**：`option`/`result`/`?`/`??` 的完整规则见[语言现状](../reference/language.md)的『错误与逃生舱』；枚举与 `match` 见同页『类型』与『语句与表达式』。
 
@@ -760,7 +754,7 @@ total=22
 **练习**：
 
 1. 给 `stack<T>` 加 `fn peek(self: ref stack<T>) -> ?ref T`，返回栈顶的只读引用。
-2. 给 `Shape` 加第二个方法 `fn name(self: ref Self) -> slice<u8>`，两个实现分别返回 rect 与 square，再遍历 `shapes` 打印名字。仓库里的 [generics.extc](../../../extC_Compiler/examples/generics.extc) 与 [showcase-impl.extc](../../../extC_Compiler/examples/showcase-impl.extc) 可以对照。
+2. 给 `Shape` 加第二个方法 `fn name(self: ref Self) -> slice<u8>`，两个实现分别返回 rect 与 square，再遍历 `shapes` 打印名字。仓库里的 [generics.extc](../../extC_Compiler/examples/generics.extc) 与 [showcase-impl.extc](../../extC_Compiler/examples/showcase-impl.extc) 可以对照。
 
 **延伸阅读**：泛型、单态化与 `dyn` 的完整规则见[语言现状](../reference/language.md)的『泛型』与『协议』；什么时候该用 `dyn`，见[风格指南](../guide/style.md)的『多态』一节。
 
@@ -809,15 +803,15 @@ fn main() -> i32 {
 2. 读整个值要解引用：`*p` 是值本身；`p.field` 与 `p.method()` 会自动穿透，`println(p)` 也会自动解。
 3. 切片 `a[lo..hi]`、`a[lo..]`、`a[..hi]`、`a[..]` 产生 `slice<T>` 视图，不复制。`var` 视图可写，`let` 视图只读。
 4. 视图的寿命不能超过被看的存储：返回本帧容器的视图会被拒；容器扩容后旧视图作废。
-5. 只有变量、字段、`*p`、定长数组元素、本帧视图元素能取地址；函数调用结果、字面量、视图里的容器元素都不行。
+5. 只有变量、字段、`*p`、定长数组元素、本帧 `new T[n]` 分配出来的视图元素能取地址；函数调用结果、字面量、指向已有数组或容器的视图元素都不行。
 
 **常见错误**：
 
 * **error: cannot take a reference to this expression** —— `ref make()` 想借一个临时值。先 `let v = make()`，再 `ref v`。
-* **error: cannot take a reference to an element of this view** —— 对 `a[0..2]` 的视图元素取 `ref`。视图里的元素不保证地址稳定。
+* **error: cannot take a reference to an element of this view** —— 对 `a[0..2]` 这种指向已有数组/容器的视图元素取 `ref`。这类视图背后的存储可能扩容搬走，地址不稳定；只有本帧 `new T[n]` 分配出来的视图元素能取地址。
 * **error: mut ref i64 is a reference, not a value -- dereference it first: *p** —— 直接把引用交给 `io::cout`。写 `*p`。
 
-下面这个例子故意越界，用来看逃逸检查：
+下面这个例子故意返回本帧打开的视图，用来看逃逸检查：
 
 <!-- must-fail -->
 ```extc
@@ -866,7 +860,7 @@ error: cannot write through `v`: it is a read-only view `slice<i64>`
 **练习**：
 
 1. 写 `fn fill(a: mut slice<i64>, v: i64)`，把视图里每个元素设成 `v`，在 `main` 里对 `a[1..4]` 调用后打印整个数组。
-2. 写 `fn firstPositive(a: slice<i64>) -> ?i64`，用 `for x in a` 找第一个正数。仓库里的 [slices.extc](../../../extC_Compiler/examples/slices.extc) 与 [borrowing.extc](../../../extC_Compiler/examples/borrowing.extc) 可以对照。
+2. 写 `fn firstPositive(a: slice<i64>) -> ?i64`，用 `for x in a` 找第一个正数。仓库里的 [slices.extc](../../extC_Compiler/examples/slices.extc) 与 [borrowing.extc](../../extC_Compiler/examples/borrowing.extc) 可以对照。
 
 **延伸阅读**：借用、视图、解引用与“现在写不出来”的取地址写法见[语言现状](../reference/language.md)的『引用与视图』；内存寿命见本手册第 10 章与[内存模型](../design/MEMORY-MODEL.md)。
 
@@ -1000,7 +994,7 @@ sum=21
 **练习**：
 
 1. 用 `map<i64, i64>` 统计数组中每个值出现的次数，再按 key 顺序打印。
-2. 用 `buf<i64>` 实现一个固定容量的“最近 N 个”：满了先 `pop` 再 `push`。仓库里的 [vector.extc](../../../extC_Compiler/examples/vector.extc)、[container-of-struct.extc](../../../extC_Compiler/examples/container-of-struct.extc) 与 [stl-string.extc](../../../extC_Compiler/examples/stl-string.extc) 可以对照。
+2. 用 `buf<i64>` 实现一个固定容量的“最近 N 个”：满了先 `pop` 再 `push`。仓库里的 [vector.extc](../../extC_Compiler/examples/vector.extc)、[container-of-struct.extc](../../extC_Compiler/examples/container-of-struct.extc) 与 [stl-string.extc](../../extC_Compiler/examples/stl-string.extc) 可以对照。
 
 **延伸阅读**：每个容器的方法表见[标准库](../reference/stdlib.md)的『容器』；存储与扩容的底层规则见[语言现状](../reference/language.md)的『内存模型』。
 
@@ -1050,7 +1044,7 @@ top=2
 2. 逃逸会被提升：返回值、存进外层变量、推进外层容器，都会让对象改挂到外层区域。提升是编译期决定的，运行期只是把块链挂上去。
 3. 回收按 unit 在编译期选档：无回收工作（T0）不发射任何回收代码；无环且不增长（T1，事件档）打开计数，最后一个持有者死时当场释放；有环、拿不准或会增长（T2，清扫档，默认）把计数入口做成空操作，靠区域清扫。
 4. 回收器不搬对象，没有独立的 GC 线程；清扫按区域切片，在分配路径上跑，每片有预算。
-5. 看生成物：`extc -o out.c prog.extc`，在 `out.c` 里搜 `extc_rc_`（计数入口）与 `extc_arena`（区域分配与归还）。两个都搜不到，说明这个 unit 没有回收工作。
+5. 看生成物：`extc -o out.c prog.extc`，在 `out.c` 里搜 `extc_rc_`（计数与回收入口）与 `extc_arena`（区域分配与归还）。`extc_rc_` 一次都不出现，说明这个 unit 不需要回收运行期；`extc_arena` 也一次都不出现，说明连堆分配都没有。本章的 `build` 例是前者为 0、后者非 0；`escape-promotion.extc` 两类都非 0。
 
 **开关**（做对照实验用）：`EXTC_RC_NOCOUNT=0` 打开计数，`EXTC_RC_SWEEPFREE=1` 或 `=0` 强制事件档或清扫档，`EXTC_RECLAIM=0` 关掉回收（只 bump 分配，用来观察峰值），`EXTC_RC_PAUSE=1` 打印每片清扫的耗时。
 
@@ -1058,12 +1052,12 @@ top=2
 
 * **error: return value expects mut ref node, found ref node** —— `let` 绑定只能读，`head!` 拿到的是只读引用。要写就用 `var` 声明，或把返回类型改成 `ref node`。
 * **error: cannot zero-initialize `h`: it contains a reference** —— struct 里有 `vector` 之类没有零值的字段时，`var h: holder` 不行。写 `holder { v: vector<i64>::new() }` 初始化。
-* **error: holder may not be copied by value: it holds vector::vector, which is @noCopy** —— 赋值 `let b = a` 想复制一个带容器的 struct。用 `ref` 借用，或显式 `clone` 容器字段。
+* **error: holder may not be copied by value: it holds vector::vector, which is @noCopy** —— 按值复制带容器的 struct：对 `vector<holder>` 写 `for h in a { }`（元素按值拷出），或把元素按值传给函数（如 `take(a[0])`）；按变量传（`take(a)`）是移动，之后不能再用 `a`。`let b = a` 不是复制而是移动（之后再用 `a` 会报 `a was moved into b`）。要共用就传 `ref`，要独立就显式 `clone` 容器字段。
 
 **练习**：
 
 1. 把 `build(3)` 改成 `build(100000)`，用系统的 time 命令加 -v 看峰值内存；再用 `EXTC_RECLAIM=0` 对比。
-2. 编译任意例子到 C，分别数 `extc_rc_` 与 `extc_arena` 的出现次数，解释你看到 0 次的那一类。仓库里的 [escape-promotion.extc](../../../extC_Compiler/examples/escape-promotion.extc) 可以对照。
+2. 编译任意例子到 C，分别数 `extc_rc_` 与 `extc_arena` 的出现次数，判断它属于 T0、无分配，还是 T1/T2。仓库里的 [escape-promotion.extc](../../extC_Compiler/examples/escape-promotion.extc) 两类都非 0，可以对照。
 
 **延伸阅读**：区域、提升与三档的完整说明见[内存模型](../guide/memory-model.md)；实现细节与局限见[回收设计](../design/RECLAMATION.md)。
 
@@ -1105,7 +1099,7 @@ bytes=14 lines=3
 **要点**：
 
 1. `io::cout` 走缓冲，`io::endl` 或 `flushOut()` 才保证立刻可见；`io::cerr` 是错误流；诊断写 stderr，正常输出写 stdout。
-2. `io::cin >> x` 读一个 token，坏输入后 `cin.bad` 为 true。读整行用 `string::readLine() ?? break`，转数字用 `string::toI64(line) ?? 0`。
+2. `io::cin >> x` 读一个 token，坏输入后 `io::cin.bad()` 为 true。读整行用 `while let some(line) = string::readLine() { ... }`：它返回 `?string`，而 `string` 是 `@noCopy`，不能 `?? break` 之后再读。转数字用 `string::toI64(line) ?? 0`。
 3. `fs::openRead` 给 `ifstream`，`fs::openWrite` 截断，`fs::openAppend` 追加；`readAll` 要一个 `mut slice<u8>` 当缓冲，返回读到的字节数。`ofstream.put` 不缓冲，写完仍然要 `close()`。
 4. `env::getenv("NAME")` 返回 `?string`；用 `if let some(v) = p` 取出来。
 5. `proc::child` 起子进程并与它双向说话：`child::spawn(路径, 参数视图)` 返回 `result<child, procError>`，路径不走 `PATH` 查找。
@@ -1162,7 +1156,7 @@ n=42
 **练习**：
 
 1. 给统计程序加一个参数：从 `main` 读 `env::getenv("EXTC_FILE")`，没有就用 `probe.txt`。
-2. 把行数统计改成“最长行的长度”，空行跳过。仓库里的 [tour-wordcount.extc](../../../extC_Compiler/examples/tour-wordcount.extc) 与 [stream-sum.extc](../../../extC_Compiler/examples/stream-sum.extc) 可以对照。
+2. 把行数统计改成“最长行的长度”，空行跳过。仓库里的 [tour-wordcount.extc](../../extC_Compiler/examples/tour-wordcount.extc) 与 [stream-sum.extc](../../extC_Compiler/examples/stream-sum.extc) 可以对照。
 
 **延伸阅读**：流的完整方法与 `ioError` 变体见[标准库](../reference/stdlib.md)的『io』与『fs』；子进程的限制见同页的『proc』与[语言现状](../reference/language.md)。
 
@@ -1245,7 +1239,7 @@ C 侧写 `extern int32_t answer(void);` 就能链接。注意 `@export` 的函�
 **练习**：
 
 1. 写一个 C 函数 `int32_t add3(int32_t a, int32_t b, int32_t c)`，在 extC 里声明并调用，用 `--ccflag` 链接。
-2. 给 `answer` 加一个 `@frozen` struct 参数，在 C 侧用同样的布局接收，确认生成物里有布局断言。仓库里的 [showcase-extern.extc](../../../extC_Compiler/examples/showcase-extern.extc) 可以对照。
+2. 给 `answer` 加一个 `@frozen` struct 参数，在 C 侧用同样的布局接收，确认生成物里有布局断言。仓库里的 [showcase-extern.extc](../../extC_Compiler/examples/showcase-extern.extc) 可以对照。
 
 **延伸阅读**：能过界的类型、effects 语义、`@export` 的报错清单见[模块与 C 互操作](../reference/modules-cabi.md)；完整命令行选项见[上手](../guide/getting-started.md)。
 
@@ -1294,7 +1288,7 @@ sum = 30
 1. `nursery { ... }` 是作用域，不是句柄。块里 `spawn f(实参)` 是表达式，类型 `task<T>`；块出口必须等所有任务结束，写 `t.join()` 只是提前取结果。
 2. 父作用域借给子任务的东西在整个 nursery 期间冻结：不能写、不能扩容、不能 drop。只读外借可以，`mut ref`/`mut slice` 不行。
 3. `chan<T>::withCap(n)` 的 n > 0 是有界队列，0 是无界。`send` 满时阻塞、通道关闭时返回 false；`recv` 返回 `?T`，关闭且读空给 `none`；`tryRecv` 不阻塞；`close` 需要 `var` 句柄。
-4. 通道元素必须是可搬的拥有值：标量、`block<T>`、由它们组成的 struct、`chan` 句柄。`slice`、`ref`、协程句柄都不能过通道。
+4. 通道元素必须是自包含的拥有值：标量、定长数组、由它们组成的 struct、`buf<T>` / `vector<T>` 这类自己持有存储的容器、`chan` 与 `shared<T>` 句柄。`slice`、`ref`、`task` / `snapshot` 句柄、协程句柄都不能过通道。
 5. 没有 `detach`，没有取消、超时、`select`。子任务 trap 会打到 stderr，nursery 照常按 spawn 顺序收完，进程退出码非零；v1 不做中途取消。互斥量、原子、内存序不暴露给用户。
 
 **任务句柄不能出 nursery**：`task<T>` 只在同一个 nursery 块里可命名，出了块既不能持有也不能复制。需要“后台常驻”就把它写成 nursery 里的循环。
@@ -1305,16 +1299,16 @@ sum = 30
 
 | 编号 | 规则 | 典型文案 |
 |---|---|---|
-| R0 | `spawn` 只能在 `nursery` 块里 | spawn is only legal inside a nursery block |
-| R1 | spawn 目标必须线程安全 | spawn target has thread effects |
+| R0 | `spawn` 只能在 `nursery { ... }` 块里 | `` `spawn` is only legal inside a `nursery { ... }` block `` |
+| R1 | spawn 目标必须线程安全（`extern!` 或无体声明要显式写 `effects Thread=0`） | spawn target has thread effects |
 | R2 | `mut ref`/`mut slice` 不能借给任务 | cannot lend a mutable view to a task |
 | R3 | 借出的父值在 nursery 期间冻结 | cannot write through ...: it is lent to a nursery |
-| R4 | 任务体不碰模块级 `var` | module-level variable is shared across threads |
+| R4 | 任务体不碰模块级 `var` | this function cannot run on a task: it names something that is neither a parameter nor a local of the worker |
 | R5 | `send` 是移动 | use of moved value |
 | R6 | 任务句柄不能离开 nursery | task handle escapes its nursery |
-| R7 | 通道元素必须可搬 | this type cannot cross a channel |
-| R8 | `ref`/协程句柄不能跨线程 | this type cannot cross a thread |
-| R9 | 同时存活任务上限 256 | too many live tasks (limit 256) |
+| R7 | 通道元素必须自包含 | `` `slice<i64>` cannot cross a channel `` |
+| R8 | 按值传递的必须自包含；只读 `ref`/视图可跨，`mut ref` 不行；`task`/`snapshot`/协程句柄不行 | `` `S` cannot cross a thread ``（`S` 含视图字段） |
+| R9 | 同时存活任务上限 256 | trap: too many live tasks (the limit is 256) |
 
 **常见错误**：
 
@@ -1325,7 +1319,7 @@ sum = 30
 **练习**：
 
 1. 把容量改成 `chan<i64>::withCap(0)`（无界）与 `withCap(1)`（有界）各跑一次，观察发送顺序与阻塞。
-2. 加第二个生产者，两个任务各发 5 个数，主任务收 10 个求和。仓库里的 [task-place-release.extc](../../../extC_Compiler/examples/task-place-release.extc) 可以对照。
+2. 加第二个生产者，两个任务各发 5 个数，主任务收 10 个求和。仓库里的 [task-place-release.extc](../../extC_Compiler/examples/task-place-release.extc) 可以对照。
 
 **延伸阅读**：nursery、通道、外借与规则全文见[线程设计](../design/THREADS.md)；`shared`/`partitionedMap` 的 v2 细节见同一篇的后半。
 
@@ -1405,7 +1399,7 @@ sum=30
 **要点**：
 
 1. `@comptime fn` 的函数只在编译期调用；实参必须是常量表达式。运行期调用报 “comptime call must have constant arguments”。
-2. `@comptime let` 是模块级绑定，初始化式在编译期求值，之后当常量用（能当数组长度）。
+2. `@comptime let` 是模块级绑定，初始化式在编译期求值，之后当普通常量值用；它不能当定长数组的长度（长度只认字面量、`const` 参数与模块级 `const`）。
 3. 能过的值：bool、整数、`f32`/`f64`、无载荷枚举、定长数组、由这些组成的 struct、unit。不能过：`ref`/视图、`string`、`buf`、`task`/`chan`、带载荷枚举、函数值。
 4. 结果进缓存，目录是 `.extc-cache/comptime`；`--no-comptime-cache` 关缓存，`EXTC_COMPTIME_TIMEOUT`（默认 10 秒）与 `EXTC_COMPTIME_MEM`（默认 1024MiB）限住失控的编译期计算。
 5. 值得用的场景：生成查找表、把配置算成常量、在编译期构造固定大小的表。运行期数据不要硬塞进来。
@@ -1431,19 +1425,19 @@ sum=30
 |---|---|---|
 | initializer expects `i8`, found `i32` | `let a: i8 = -1` | 取负后不是裸字面量，不参与窄化。写 `let a: i8 = i8(-1)`。 |
 | trap: value does not fit in the target type | `i8(300)` | 显式转换有损且运行期超范围。检查取值范围，或改用更宽类型。 |
-| trap: index 5 out of range (length 3) | `v[5]`，`v` 长度 3 | 下标越界。改用 `get(5)` 拿 `?T`，或先判 `len()`。 |
+| trap: index 5 out of range (length 3) | `v[5]`，`v` 是长度 3 的运行期容器（如 `vector<i64>`） | 下标越界。定长数组 `[3]i64` 在编译期就报 `index 5 is not inside`；运行期容器才走到这条 trap。改用 `get(5)` 拿 `?T`，或先判 `len()`。 |
 | trap: division by zero | `x / 0` | 除数为 0（运行时值）。先判 0，或用 `?` 返回失败。 |
 | shift count 32 does not fit in `i32` (width 32) | `1 << 32` | 字面量按 i32 定型，移位量超宽度。写 `i64(1) << 32`。 |
 | cannot assign to `x`, which is a `let` | `let x = 1` 后 `x = 2` | `let` 是只读命名。要改就声明成 `var`。 |
 | call to undefined function `nope` | `nope()` | 名字未定义或没导入。检查 `use`，模块函数要写限定名。 |
-| cannot find module `alpha` | `use alpha` | 找不到 `alpha.extc`。补 `-I` 或改模块名。 |
+| cannot find module `alpha` (imported by 文件) | `use alpha` | 找不到 `alpha.extc`。补 `-I`、改模块名，或设 `$EXTC_STD`。 |
 | expected `bool`, found `i64` | `if n { }` | extC 没有隐式真值。写 `if n != 0`。 |
 | `match` does not handle `blue` -- every variant must be listed | 枚举新增 `blue` 但 match 没写 | 语句位置的 match 必须穷尽。补 `blue => { }` 或加 `_`。 |
 | expected a variant name, found `1` | `match n { 1 => ... }` | match 只匹配枚举变体，没有整数模式。改用 if/else。 |
-| left of `??` is `i64`, which always has a value | `let y = 3 ?? 0` | `??` 左边必须是 option/result/?ref。去掉 `??` 或换类型。 |
-| struct literal in a condition needs parentheses | `if pt { x: 1 } == p` | 条件里的结构体字面量要加括号：`if (pt { x: 1 }) == p`。 |
+| left of `??` is `i32`, which always has a value | `let y = 3 ?? 0` | `??` 左边必须是 option/result/?ref；报的是左操作数的类型，字面量 `3` 默认 `i32`（先 `let x: i64 = 3` 再 `x ?? 0` 就报 `i64`）。去掉 `??` 或换类型。 |
+| struct literal in a condition needs parentheses: `(pt { ... })` | `if pt { x: 1 } == p` | 条件里的结构体字面量要加括号：`if (pt { x: 1 }) == p`。 |
 | cannot take a reference to this expression | `ref make()` | 只能借有地址的 place。先 `let v = make()` 再 `ref v`。 |
-| cannot take a reference to an element of this view | `ref v[0]`，`v` 是视图 | 视图元素不保证地址稳定。借整个视图，或把元素拷出来。 |
+| cannot take a reference to an element of this view | `ref v[0]`，`v` 是指向已有数组/容器的视图 | 这类视图背后的存储可能扩容搬走，元素地址不稳定；本帧 `new T[n]` 分配出来的视图元素才有稳定地址。借整个视图，或把元素拷出来。 |
 | cannot write through `v`: it is a read-only view `slice<i64>` | `let v = a[0..2]` 后 `v[0] = 9` | `let` 视图只读。改成 `var v`。 |
 | cannot index a value of type `buf::buf<i64>` | `b[0]`，`b` 是 `buf` | `buf` 没有下标。先 `b.view()`。 |
 | identifiers starting with `__` are reserved for the compiler | `let __x = 1` | 双下划线前缀保留。换名字。 |
@@ -1454,7 +1448,7 @@ sum=30
 | `mut ref i64` is a **reference**, not a value -- dereference it first: `*p` | `io::cout << p` | 引用不能直接打印。写 `*p`。 |
 | `v` changes the storage that `s` views | 拿 `v.view()` 后 `v.push(...)` | 扩容让旧视图作废。先用完视图，或先 `snapshot()`。 |
 
-还有几条不在上表但更常见的：`v was moved into w and cannot be read here`（容器赋值是移动）、`cannot zero-initialize `h`: it contains a reference`（用构造函数初始化）、`box does not implement Named`（dyn 装错类型）、`impl cannot extend a fixed array [N]T`（方法写到元素类型上）、`comptime call must have constant arguments`（实参是运行期值）。
+还有几条不在上表但更常见的：`v was moved into w and cannot be read here`（容器赋值是移动）、``cannot zero-initialize `h`: it contains a reference``（用构造函数初始化）、`box does not implement Named`（dyn 装错类型）、`impl cannot extend a fixed array [N]T`（方法写到元素类型上）、`comptime call must have constant arguments`（实参是运行期值）。
 
 ## 附录 B 从 C/C++/Rust/Go/Python 过来
 
@@ -1507,7 +1501,7 @@ sum=30
 | 结构体 | `type point struct { X int }` | `struct point { x: i32 }` |
 | 方法 | `func (p *point) Shift()` | `fn shift(self: mut ref point)` 写在 struct 体内 |
 | 接口 | `type Shape interface { Area() int }` | `trait Shape { fn area(self: ref Self) -> i64 }` |
-| 错误 | `if err != nil` | `match r { success(v) => ..., failure(e) => ... }` |
+| 错误 | `if err != nil` | `match r { success(v) => ..., failure(e) => ... }`（示意，省略号要换成真代码） |
 | 并发 | `go f()` + channel | `nursery { spawn f() }` + `chan<T>` |
 | 切片 | `s := a[1:3]` | `let s = a[1..3]` |
 
@@ -1519,7 +1513,7 @@ sum=30
 | 函数 | `def add(a, b):` | `fn add(a: i32, b: i32) -> i32` |
 | 类 | `class Point:` | `struct point` + `impl` 方法 |
 | 列表 | `[1, 2, 3]` | `vector<i64>` 或 `[3]i64` |
-| 字典 | `{"a": 1}` | `map<slice<u8>, i64>` / `hashMap` |
+| 字典 | `{"a": 1}` | `map<string, i64>` / `hashMap<string, i64>`（键用 `string`；`slice<u8>` 键要自己写 `fn <` 或 `fn hash`） |
 | 字符串 | `s = "hi"` | `let s: slice<u8> = "hi"` / `string::from("hi")` |
 | 异常 | `try/except` | `result` + `?`；不变式用 `trap` |
 | 推导式 | `[x*x for x in xs]` | 先用 `var` 建容器再 `for` 填 |
